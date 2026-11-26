@@ -1,8 +1,72 @@
+diff --git a/web/src/lib/stores/upload.spec.ts b/web/src/lib/stores/upload.spec.ts
+new file mode 100644
+index 0000000..f3b405b
+--- /dev/null
++++ b/web/src/lib/stores/upload.spec.ts
+@@ -0,0 +1,28 @@
++import { uploadAssetsStore } from '#lib/stores/upload.ts';
++import { get } from 'svelte/store';
++
++describe('uploadAssetsStore.updateProgress', () => {
++  beforeEach(() => uploadAssetsStore.reset());
++  afterEach(() => vi.restoreAllMocks());
++
++  it('leaves speed and eta at 0 while no time has elapsed since the start', () => {
++    vi.spyOn(Date, 'now').mockReturnValue(1000);
++    uploadAssetsStore.addItem({ id: 'a', file: new File(['x'], 'a.mkv') });
++    uploadAssetsStore.markStarted('a');
++    uploadAssetsStore.updateProgress('a', 50, 100);
++
++    const [item] = get(uploadAssetsStore);
++    expect(item).toMatchObject({ progress: 50, speed: 0, eta: 0 });
++  });
++
++  it('computes speed and eta from the elapsed time', () => {
++    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
++    uploadAssetsStore.addItem({ id: 'a', file: new File(['x'], 'a.mkv') });
++    uploadAssetsStore.markStarted('a');
++    now.mockReturnValue(3000);
++    uploadAssetsStore.updateProgress('a', 50, 100);
++
++    const [item] = get(uploadAssetsStore);
++    expect(item).toMatchObject({ progress: 50, speed: 25, eta: 2 });
++  });
++});
+diff --git a/web/src/lib/stores/upload.ts b/web/src/lib/stores/upload.ts
+index c80b75a..af88bc7 100644
+--- a/web/src/lib/stores/upload.ts
++++ b/web/src/lib/stores/upload.ts
+@@ -47,12 +47,14 @@ function createUploadStore() {
+ 
+   const updateProgress = (id: string, loaded: number, total: number) => {
+     updateAssetMap(id, (v) => {
+-      const uploadSpeed = v.startDate ? loaded / ((Date.now() - v.startDate) / 1000) : 0;
++      // 時計の粒度が粗いと経過0秒で届くため、経過が正になるまで速さと残りを0にする
++      const elapsedSeconds = v.startDate ? (Date.now() - v.startDate) / 1000 : 0;
++      const uploadSpeed = elapsedSeconds > 0 ? loaded / elapsedSeconds : 0;
+       return {
+         ...v,
+         progress: Math.floor((loaded / total) * 100),
+         speed: uploadSpeed,
+-        eta: Math.ceil((total - loaded) / uploadSpeed),
++        eta: uploadSpeed > 0 ? Math.ceil((total - loaded) / uploadSpeed) : 0,
+       };
+     });
+   };
 diff --git a/web/src/lib/utils/file-uploader.ts b/web/src/lib/utils/file-uploader.ts
-index 8f29ffb..23d44be 100644
+index 8f29ffb..9c437b1 100644
 --- a/web/src/lib/utils/file-uploader.ts
 +++ b/web/src/lib/utils/file-uploader.ts
-@@ -114,19 +114,27 @@ function getDeviceAssetId(asset: File) {
+@@ -22,6 +22,8 @@ import { get } from 'svelte/store';
+ import { handleError } from './handle-error';
+ 
+ export const uploadExecutionQueue = new ExecutorQueue({ concurrency: 2 });
++// 1件のハッシュは最大3塊(32MiB)を持つ。送信の同時数(最大50)と別に抑え、メモリを約400MiBまでにする
++const hashExecutionQueue = new ExecutorQueue({ concurrency: 4 });
+ 
+ type FilePickerParam = { multiple?: boolean; extensions?: string[] };
+ type FileUploadParam = { multiple?: boolean; albumId?: string };
+@@ -114,19 +116,27 @@ function getDeviceAssetId(asset: File) {
    return 'web-' + asset.name + '-' + asset.lastModified;
  }
  
@@ -39,18 +103,20 @@ index 8f29ffb..23d44be 100644
  
      worker.addEventListener('error', (event) => {
        worker.terminate();
-@@ -180,7 +188,9 @@ async function fileUploader({
+@@ -180,7 +190,11 @@ async function fileUploader({
        uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_hashing') });
        await tick();
        try {
 -        const checksum = await hashFile(assetFile);
-+        const checksum = await hashFile(assetFile, (hashedBytes) =>
-+          uploadAssetsStore.updateProgress(deviceAssetId, hashedBytes, assetFile.size),
++        const checksum = await hashExecutionQueue.addTask(() =>
++          hashFile(assetFile, (hashedBytes) =>
++            uploadAssetsStore.updateProgress(deviceAssetId, hashedBytes, assetFile.size),
++          ),
 +        );
  
          const {
            results: [checkUploadResult],
-@@ -200,7 +210,14 @@ async function fileUploader({
+@@ -200,7 +214,14 @@ async function fileUploader({
      if (!responseData) {
        const queryParams = asQueryString(authManager.params);
  
@@ -120,10 +186,10 @@ index f56f56f..f9b1125 100644
      const { hashFile } = await import('./hash-file');
      const file = new File([content], 'a.txt');
 diff --git a/web/src/lib/workers/hash-file.ts b/web/src/lib/workers/hash-file.ts
-index d315cf9..54499c0 100644
+index d315cf9..9b94ad3 100644
 --- a/web/src/lib/workers/hash-file.ts
 +++ b/web/src/lib/workers/hash-file.ts
-@@ -2,48 +2,64 @@ import { sha1 } from '@noble/hashes/legacy.js';
+@@ -2,48 +2,67 @@ import { sha1 } from '@noble/hashes/legacy.js';
  import { bytesToHex } from '@noble/hashes/utils.js';
  import { createSHA1 } from 'hash-wasm';
  
@@ -149,7 +215,10 @@ index d315cf9..54499c0 100644
 +  const startNextRead = () => {
 +    if (nextOffset < file.size) {
 +      const end = Math.min(nextOffset + HASH_CHUNK_SIZE, file.size);
-+      pendingReads.push(file.slice(nextOffset, end).arrayBuffer());
++      const read = file.slice(nextOffset, end).arrayBuffer();
++      // 順番が来る前、又は前の塊の失敗で抜けた後に失敗しても未処理の拒否にしない(順番が来たらawaitで受ける)
++      read.catch(() => {});
++      pendingReads.push(read);
 +      nextOffset = end;
 +    }
 +  };
@@ -210,13 +279,14 @@ index d315cf9..54499c0 100644
      .catch((error: unknown) => postMessage({ error: error instanceof Error ? error.message : String(error) }));
  });
 diff --git a/web/src/routes/UploadAssetPreview.svelte b/web/src/routes/UploadAssetPreview.svelte
-index e517c13..9ec2403 100644
+index e517c13..c0bc952 100644
 --- a/web/src/routes/UploadAssetPreview.svelte
 +++ b/web/src/routes/UploadAssetPreview.svelte
-@@ -93,14 +93,10 @@
+@@ -92,16 +92,13 @@
+   </div>
  
    {#if uploadAsset.state === UploadState.STARTED}
-     <div class="relative mt-[5px] h-4.5 w-full rounded-md bg-gray-300 text-black dark:bg-gray-700">
+-    <div class="relative mt-[5px] h-4.5 w-full rounded-md bg-gray-300 text-black dark:bg-gray-700">
 -      <div class="h-4.5 rounded-md bg-immich-primary transition-all" style={`width: ${uploadAsset.progress}%`}></div>
 -      <p class="absolute top-0.5 size-full text-center text-[10px] text-white">
 -        {#if uploadAsset.message === $t('asset_hashing')}
@@ -225,10 +295,14 @@ index e517c13..9ec2403 100644
 -          {uploadAsset.message}
 -          {uploadAsset.progress}% - {getByteUnitString(uploadAsset.speed || 0, $locale)}/s - {uploadAsset.eta}s
 -        {/if}
-+      <div class="h-4.5 rounded-md bg-primary/50 transition-all" style={`width: ${uploadAsset.progress}%`}></div>
-+      <p class="absolute top-0.5 size-full text-center text-[10px] text-dark">
-+        {uploadAsset.message}
-+        {uploadAsset.progress}% - {getByteUnitString(uploadAsset.speed || 0, $locale)}/s - {uploadAsset.eta}s
-       </p>
+-      </p>
++    <!-- 文字は帯に重ねず上に置く(塗りと未到達のどちらの上でも明暗のテーマで読めるように) -->
++    <p class="mt-0.5 text-center text-[10px]">
++      {uploadAsset.message}
++      {uploadAsset.progress}% - {getByteUnitString(uploadAsset.speed || 0, $locale)}/s - {uploadAsset.eta}s
++    </p>
++    <div class="h-1.5 w-full rounded-md bg-gray-300 dark:bg-gray-700">
++      <div class="h-1.5 rounded-md bg-primary transition-all" style={`width: ${uploadAsset.progress}%`}></div>
      </div>
    {/if}
+ 

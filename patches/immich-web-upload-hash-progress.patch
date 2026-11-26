@@ -1,0 +1,230 @@
+diff --git a/web/src/lib/utils/file-uploader.ts b/web/src/lib/utils/file-uploader.ts
+index 8f29ffb..23d44be 100644
+--- a/web/src/lib/utils/file-uploader.ts
++++ b/web/src/lib/utils/file-uploader.ts
+@@ -114,19 +114,27 @@ function getDeviceAssetId(asset: File) {
+   return 'web-' + asset.name + '-' + asset.lastModified;
+ }
+ 
+-function hashFile(file: File): Promise<string> {
++function hashFile(file: File, onProgress: (hashedBytes: number) => void): Promise<string> {
+   return new Promise<string>((resolve, reject) => {
+     const worker = new Worker(new URL('../workers/hash-file.ts', import.meta.url), { type: 'module' });
+ 
+-    worker.addEventListener('message', ({ data }: MessageEvent<{ result?: string; error?: string }>) => {
+-      worker.terminate();
++    worker.addEventListener(
++      'message',
++      ({ data }: MessageEvent<{ hashedBytes?: number; result?: string; error?: string }>) => {
++        if (data.hashedBytes !== undefined) {
++          onProgress(data.hashedBytes);
++          return;
++        }
+ 
+-      if (data.error) {
+-        reject(new Error(data.error));
+-      } else {
+-        resolve(data.result!);
+-      }
+-    });
++        worker.terminate();
++
++        if (data.error) {
++          reject(new Error(data.error));
++        } else {
++          resolve(data.result!);
++        }
++      },
++    );
+ 
+     worker.addEventListener('error', (event) => {
+       worker.terminate();
+@@ -180,7 +188,9 @@ async function fileUploader({
+       uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_hashing') });
+       await tick();
+       try {
+-        const checksum = await hashFile(assetFile);
++        const checksum = await hashFile(assetFile, (hashedBytes) =>
++          uploadAssetsStore.updateProgress(deviceAssetId, hashedBytes, assetFile.size),
++        );
+ 
+         const {
+           results: [checkUploadResult],
+@@ -200,7 +210,14 @@ async function fileUploader({
+     if (!responseData) {
+       const queryParams = asQueryString(authManager.params);
+ 
+-      uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_uploading') });
++      // ハッシュ計算の時間を送信の速さと残り時間に含めない
++      uploadAssetsStore.updateItem(deviceAssetId, {
++        message: $t('asset_uploading'),
++        startDate: Date.now(),
++        progress: 0,
++        speed: 0,
++        eta: 0,
++      });
+       const response = await uploadRequest<AssetMediaResponseDto>({
+         url: getBaseUrl() + '/assets' + (queryParams ? `?${queryParams}` : ''),
+         data: formData,
+diff --git a/web/src/lib/workers/hash-file.spec.ts b/web/src/lib/workers/hash-file.spec.ts
+index f56f56f..f9b1125 100644
+--- a/web/src/lib/workers/hash-file.spec.ts
++++ b/web/src/lib/workers/hash-file.spec.ts
+@@ -39,6 +39,48 @@ describe('hashFile', () => {
+     await expect(hashFile(file)).resolves.toBe(knownSha1Hex);
+   });
+ 
++  // 塊ごとに中身を変え、順番を取り違えればハッシュが変わるようにする
++  const patternedFile = (size: number) => {
++    const bytes = new Uint8Array(size);
++    for (let i = 0; i < size; i += 4096) {
++      bytes[i] = (i / 4096) % 251;
++    }
++    return new File([bytes], 'big.bin');
++  };
++  const sha1Hex = async (file: File) =>
++    [...new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer()))]
++      .map((byte) => byte.toString(16).padStart(2, '0'))
++      .join('');
++
++  it('hashes files spanning more chunks than the read-ahead window in order', async () => {
++    const { hashFileWasm, hashFileJs, HASH_CHUNK_SIZE, HASH_READ_AHEAD } = await import('./hash-file');
++    const file = patternedFile(HASH_CHUNK_SIZE * (HASH_READ_AHEAD + 2) + 12_345);
++    const expected = await sha1Hex(file);
++    await expect(hashFileWasm(file)).resolves.toBe(expected);
++    await expect(hashFileJs(file)).resolves.toBe(expected);
++  });
++
++  it('hashes an empty file without reporting progress', async () => {
++    const { hashFile } = await import('./hash-file');
++    const onProgress = vi.fn();
++    await expect(hashFile(new File([], 'empty.bin'), onProgress)).resolves.toBe(
++      'da39a3ee5e6b4b0d3255bfef95601890afd80709',
++    );
++    expect(onProgress).not.toHaveBeenCalled();
++  });
++
++  it('reports increasing progress once per chunk up to the file size', async () => {
++    const { hashFile, HASH_CHUNK_SIZE } = await import('./hash-file');
++    const file = patternedFile(HASH_CHUNK_SIZE * 2 + 7);
++    const onProgress = vi.fn();
++    await hashFile(file, onProgress);
++    expect(onProgress.mock.calls.map(([hashedBytes]) => hashedBytes)).toEqual([
++      HASH_CHUNK_SIZE,
++      HASH_CHUNK_SIZE * 2,
++      file.size,
++    ]);
++  });
++
+   it('uses the WASM path when available and matches the JS output', async () => {
+     const { hashFile } = await import('./hash-file');
+     const file = new File([content], 'a.txt');
+diff --git a/web/src/lib/workers/hash-file.ts b/web/src/lib/workers/hash-file.ts
+index d315cf9..54499c0 100644
+--- a/web/src/lib/workers/hash-file.ts
++++ b/web/src/lib/workers/hash-file.ts
+@@ -2,48 +2,64 @@ import { sha1 } from '@noble/hashes/legacy.js';
+ import { bytesToHex } from '@noble/hashes/utils.js';
+ import { createSHA1 } from 'hash-wasm';
+ 
+-const HASH_CHUNK_SIZE = 5 * 1024 * 1024;
++// SMB共有等の遅い読込み元では1回の読込みの待ち時間が律速になるため、
++// 次の塊の読込みを先に出しておき、読込みとハッシュ計算を重ねる
++export const HASH_CHUNK_SIZE = 32 * 1024 * 1024;
++export const HASH_READ_AHEAD = 2;
+ 
+-export async function hashFileWasm(file: File): Promise<string> {
+-  const sha1Factory = await createSHA1();
+-  const hasher = sha1Factory.init();
++export type HashProgressCallback = (hashedBytes: number) => void;
+ 
+-  for (let offset = 0; offset < file.size; offset += HASH_CHUNK_SIZE) {
+-    const slice = file.slice(offset, Math.min(offset + HASH_CHUNK_SIZE, file.size));
++type Sha1Hasher = { update(data: Uint8Array): unknown };
+ 
+-    const buffer = await slice.arrayBuffer();
++async function updateWithFile(file: File, hasher: Sha1Hasher, onProgress?: HashProgressCallback) {
++  const pendingReads: Promise<ArrayBuffer>[] = [];
++  let nextOffset = 0;
++  const startNextRead = () => {
++    if (nextOffset < file.size) {
++      const end = Math.min(nextOffset + HASH_CHUNK_SIZE, file.size);
++      pendingReads.push(file.slice(nextOffset, end).arrayBuffer());
++      nextOffset = end;
++    }
++  };
++
++  for (let i = 0; i < HASH_READ_AHEAD; i++) {
++    startNextRead();
++  }
+ 
++  let hashedBytes = 0;
++  while (pendingReads.length > 0) {
++    const buffer = await pendingReads.shift()!;
++    startNextRead();
+     hasher.update(new Uint8Array(buffer));
++    hashedBytes += buffer.byteLength;
++    onProgress?.(hashedBytes);
+   }
++}
+ 
++export async function hashFileWasm(file: File, onProgress?: HashProgressCallback): Promise<string> {
++  const sha1Factory = await createSHA1();
++  const hasher = sha1Factory.init();
++  await updateWithFile(file, hasher, onProgress);
+   return hasher.digest();
+ }
+ 
+-export async function hashFileJs(file: File): Promise<string> {
++export async function hashFileJs(file: File, onProgress?: HashProgressCallback): Promise<string> {
+   const hasher = sha1.create();
+-
+-  for (let offset = 0; offset < file.size; offset += HASH_CHUNK_SIZE) {
+-    const slice = file.slice(offset, Math.min(offset + HASH_CHUNK_SIZE, file.size));
+-
+-    const buffer = await slice.arrayBuffer();
+-
+-    hasher.update(new Uint8Array(buffer));
+-  }
+-
++  await updateWithFile(file, hasher, onProgress);
+   return bytesToHex(hasher.digest());
+ }
+ 
+-export async function hashFile(file: File): Promise<string> {
++export async function hashFile(file: File, onProgress?: HashProgressCallback): Promise<string> {
+   try {
+-    return await hashFileWasm(file);
++    return await hashFileWasm(file, onProgress);
+   } catch {
+-    return hashFileJs(file);
++    return hashFileJs(file, onProgress);
+   }
+ }
+ 
+ // eslint-disable-next-line unicorn/no-top-level-side-effects
+ addEventListener('message', (event: MessageEvent<File>) => {
+-  void hashFile(event.data)
++  void hashFile(event.data, (hashedBytes) => postMessage({ hashedBytes }))
+     .then((result) => postMessage({ result }))
+     .catch((error: unknown) => postMessage({ error: error instanceof Error ? error.message : String(error) }));
+ });
+diff --git a/web/src/routes/UploadAssetPreview.svelte b/web/src/routes/UploadAssetPreview.svelte
+index e517c13..212cae3 100644
+--- a/web/src/routes/UploadAssetPreview.svelte
++++ b/web/src/routes/UploadAssetPreview.svelte
+@@ -95,12 +95,8 @@
+     <div class="relative mt-[5px] h-4.5 w-full rounded-md bg-gray-300 text-black dark:bg-gray-700">
+       <div class="h-4.5 rounded-md bg-immich-primary transition-all" style={`width: ${uploadAsset.progress}%`}></div>
+       <p class="absolute top-0.5 size-full text-center text-[10px] text-white">
+-        {#if uploadAsset.message === $t('asset_hashing')}
+-          {uploadAsset.message}
+-        {:else}
+-          {uploadAsset.message}
+-          {uploadAsset.progress}% - {getByteUnitString(uploadAsset.speed || 0, $locale)}/s - {uploadAsset.eta}s
+-        {/if}
++        {uploadAsset.message}
++        {uploadAsset.progress}% - {getByteUnitString(uploadAsset.speed || 0, $locale)}/s - {uploadAsset.eta}s
+       </p>
+     </div>
+   {/if}

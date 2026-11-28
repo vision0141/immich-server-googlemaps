@@ -346,6 +346,21 @@ index 6bf649b..be1fb3e 100644
        .where('asset.id', '=', id)
        .where('asset.type', '=', AssetType.Video)
        .executeTakeFirst();
+diff --git a/server/src/repositories/integrity.repository.ts b/server/src/repositories/integrity.repository.ts
+index 6d026f7..e08d112 100644
+--- a/server/src/repositories/integrity.repository.ts
++++ b/server/src/repositories/integrity.repository.ts
+@@ -73,7 +73,9 @@ export class IntegrityRepository {
+     return this.db
+       .selectFrom('asset')
+       .leftJoin('asset_file', (join) =>
+-        join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', AssetFileType.EncodedVideo),
++        join
++          .onRef('asset.id', '=', 'asset_file.assetId')
++          .on('asset_file.type', 'in', [AssetFileType.EncodedVideo, AssetFileType.EncodedVideoHdr]),
+       )
+       .select(['asset.originalPath', 'asset_file.path as encodedVideoPath'])
+       .where((eb) => eb.or([eb('originalPath', 'in', paths), eb('asset_file.path', 'in', paths)]))
 diff --git a/server/src/repositories/session.repository.ts b/server/src/repositories/session.repository.ts
 index 6425a21..25e84c9 100644
 --- a/server/src/repositories/session.repository.ts
@@ -1334,6 +1349,23 @@ index 4cd8dec..b0e15f0 100644
  export const getUserAgentDetails = (headers: IncomingHttpHeaders) => {
    const userAgent = UAParser(headers['user-agent']);
    const appVersion = getAppVersionFromUA(headers['user-agent'] ?? '');
+diff --git a/server/test/medium/specs/services/integrity.service.spec.ts b/server/test/medium/specs/services/integrity.service.spec.ts
+index 09b2311..3020cfc 100644
+--- a/server/test/medium/specs/services/integrity.service.spec.ts
++++ b/server/test/medium/specs/services/integrity.service.spec.ts
+@@ -278,10 +278,11 @@ describe(IntegrityService.name, () => {
+ 
+       const { asset } = await ctx.newAsset({ ownerId, originalPath: '/path/to/file1' });
+       await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.EncodedVideo, path: '/path/to/file2' });
++      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.EncodedVideoHdr, path: '/path/to/file2-hdr' });
+ 
+       await sut.handleUntrackedFiles({
+         type: 'asset',
+-        paths: ['/path/to/file1', '/path/to/file2', '/path/to/untracked'],
++        paths: ['/path/to/file1', '/path/to/file2', '/path/to/file2-hdr', '/path/to/untracked'],
+       });
+ 
+       await expect(
 diff --git a/web/src/lib/utils.ts b/web/src/lib/utils.ts
 index febeaaf..4903729 100644
 --- a/web/src/lib/utils.ts

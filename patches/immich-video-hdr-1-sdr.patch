@@ -1,0 +1,519 @@
+diff --git a/i18n/en.json b/i18n/en.json
+index 640b878..5025bc8 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -470,7 +470,7 @@
+     "transcoding_threads": "Threads",
+     "transcoding_threads_description": "Higher values lead to faster encoding, but leave less room for the server to process other tasks while active. This value should not be more than the number of CPU cores. Maximizes utilization if set to 0.",
+     "transcoding_tone_mapping": "Tone-mapping",
+-    "transcoding_tone_mapping_description": "Attempts to preserve the appearance of HDR videos when converted to SDR. Each algorithm makes different tradeoffs for color, detail and brightness. Hable preserves detail, Mobius preserves color, and Reinhard preserves brightness.",
++    "transcoding_tone_mapping_description": "Attempts to preserve the appearance of HDR videos when converted to SDR. Each algorithm makes different tradeoffs for color, detail and brightness. BT.2390 keeps the brightness and color closest to the original without blowing out highlights, Hable preserves detail, Mobius preserves color, and Reinhard preserves brightness.",
+     "transcoding_transcode_policy": "Transcode policy",
+     "transcoding_transcode_policy_description": "Policy for when a video should be transcoded. HDR videos and videos with a pixel format other than YUV 4:2:0 will always be transcoded (except if transcoding is disabled).",
+     "transcoding_two_pass_encoding": "Two-pass encoding",
+diff --git a/i18n/ja.json b/i18n/ja.json
+index 8db3f4e..584af57 100644
+--- a/i18n/ja.json
++++ b/i18n/ja.json
+@@ -464,7 +464,7 @@
+     "transcoding_threads": "スレッド数",
+     "transcoding_threads_description": "値を高くするとエンコード速度が速くなりますが、アクティブな間はサーバーが他のタスクを処理する余裕が少なくなります。この値はCPUのコア数を超えないようにする必要があります。\"0\" に設定すると、最大限利用されます。",
+     "transcoding_tone_mapping": "トーンマッピング",
+-    "transcoding_tone_mapping_description": "HDR動画をSDRに変換する際に見た目を維持しようと試みます。各アルゴリズムは、色、詳細、明るさに対して異なるトレードオフを行います。Hableは詳細を維持し、Mobiusは色を維持し、Reinhardは明るさを維持します。",
++    "transcoding_tone_mapping_description": "HDR動画をSDRに変換する際に見た目を維持しようと試みます。各アルゴリズムは、色、詳細、明るさに対して異なるトレードオフを行います。BT.2390は明るさと色を元に近く保ち白飛びを抑え、Hableは詳細を維持し、Mobiusは色を維持し、Reinhardは明るさを維持します。",
+     "transcoding_transcode_policy": "変換ポリシー",
+     "transcoding_transcode_policy_description": "動画の変換ポリシー。HDR動画、およびYUV 4:2:0以外のピクセルフォーマットの動画は、常に変換されます。(変換が無効な場合を除く)",
+     "transcoding_two_pass_encoding": "Two-passエンコード",
+diff --git a/open-api/immich-openapi-specs.json b/open-api/immich-openapi-specs.json
+index 7e6e054..7bf9643 100644
+--- a/open-api/immich-openapi-specs.json
++++ b/open-api/immich-openapi-specs.json
+@@ -33224,6 +33224,7 @@
+       "ToneMapping": {
+         "description": "Tone mapping",
+         "enum": [
++          "bt2390",
+           "hable",
+           "mobius",
+           "reinhard",
+diff --git a/packages/sdk/src/fetch-client.ts b/packages/sdk/src/fetch-client.ts
+index 9133c90..7f788bb 100644
+--- a/packages/sdk/src/fetch-client.ts
++++ b/packages/sdk/src/fetch-client.ts
+@@ -8210,6 +8210,7 @@ export enum HlsVideoResolution {
+     $2160 = 2160
+ }
+ export enum ToneMapping {
++    Bt2390 = "bt2390",
+     Hable = "hable",
+     Mobius = "mobius",
+     Reinhard = "reinhard",
+diff --git a/server/src/enum.ts b/server/src/enum.ts
+index de6307e..f0ac6d3 100644
+--- a/server/src/enum.ts
++++ b/server/src/enum.ts
+@@ -571,6 +571,7 @@ export const TranscodeHardwareAccelerationSchema = z
+   .meta({ id: 'TranscodeHWAccel' });
+ 
+ export enum ToneMapping {
++  Bt2390 = 'bt2390',
+   Hable = 'hable',
+   Mobius = 'mobius',
+   Reinhard = 'reinhard',
+diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
+index 9e9e918..554776f 100644
+--- a/server/src/services/media.service.spec.ts
++++ b/server/src/services/media.service.spec.ts
+@@ -10,13 +10,17 @@ import {
+   AssetType,
+   AssetVisibility,
+   AudioCodec,
+-  Colorspace,
+   CQMode,
++  ColorTransfer,
++  Colorspace,
++  DvProfile,
++  DvSignalCompatibility,
+   ExifOrientation,
+   ImageFormat,
+   JobName,
+   JobStatus,
+   RawExtractedFormat,
++  ToneMapping,
+   TranscodeHardwareAcceleration,
+   TranscodePolicy,
+   VideoCodec,
+@@ -578,6 +582,26 @@ describe(MediaService.name, () => {
+       );
+     });
+ 
++    it('should tonemap thumbnail with bt2390 in full range without peak', async () => {
++      const asset = AssetFactory.from({ type: AssetType.Video, originalPath: '/original/path.ext' }).exif().build();
++      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
++        ...getForGenerateThumbnail(asset),
++        ...probeStub.videoStreamHDR,
++      });
++      mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { tonemap: ToneMapping.Bt2390 } });
++      await sut.handleGenerateThumbnails({ id: asset.id });
++
++      expect(mocks.media.transcode).toHaveBeenCalledWith(
++        '/original/path.ext',
++        expect.any(String),
++        expect.objectContaining({
++          outputOptions: expect.arrayContaining([
++            expect.stringContaining('tonemapx=tonemap=bt2390:desat=0:p=bt709:t=bt709:m=bt709:r=pc:format=yuv420p'),
++          ]),
++        }),
++      );
++    });
++
+     it('should tonemap thumbnail for hdr video', async () => {
+       const asset = AssetFactory.from({ type: AssetType.Video, originalPath: '/original/path.ext' }).exif().build();
+       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+@@ -3103,7 +3127,7 @@ describe(MediaService.name, () => {
+           inputOptions: expect.arrayContaining(['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']),
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'tonemap_cuda=desat=0:matrix=bt709:primaries=bt709:range=pc:tonemap=hable:tonemap_mode=lum:transfer=bt709:peak=100:format=nv12',
++              'tonemap_cuda=desat=0:matrix=bt709:primaries=bt709:range=tv:tonemap=hable:transfer=bt709:tonemap_mode=lum:peak=100:format=nv12',
+             ),
+           ]),
+           twoPass: false,
+@@ -3317,7 +3341,7 @@ describe(MediaService.name, () => {
+       );
+     });
+ 
+-    it('should use hardware tone-mapping for qsv if hardware decoding is enabled and should tone map', async () => {
++    it('should decode hdr in software for qsv to keep the hdr metadata', async () => {
+       mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamHDR });
+       mocks.systemMetadata.get.mockResolvedValue({
+         ffmpeg: { accel: TranscodeHardwareAcceleration.Qsv, accelDecode: true },
+@@ -3329,19 +3353,10 @@ describe(MediaService.name, () => {
+         '/original/path.ext',
+         expect.any(String),
+         expect.objectContaining({
+-          inputOptions: expect.arrayContaining([
+-            '-hwaccel',
+-            'qsv',
+-            '-hwaccel_output_format',
+-            'qsv',
+-            '-async_depth',
+-            '4',
+-            '-threads',
+-            '1',
+-          ]),
++          inputOptions: ['-init_hw_device', 'qsv=hw,child_device=/dev/dri/renderD128', '-filter_hw_device', 'hw'],
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'hwmap=derive_device=opencl,tonemap_opencl=desat=0:format=nv12:matrix=bt709:primaries=bt709:transfer=bt709:range=pc:tonemap=hable:tonemap_mode=lum:peak=100,hwmap=derive_device=qsv:reverse=1,format=qsv',
++              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p,hwupload=extra_hw_frames=64',
+             ),
+           ]),
+           twoPass: false,
+@@ -3597,7 +3612,7 @@ describe(MediaService.name, () => {
+           ]),
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'hwmap=derive_device=opencl,tonemap_opencl=desat=0:format=nv12:matrix=bt709:primaries=bt709:transfer=bt709:range=pc:tonemap=hable:tonemap_mode=lum:peak=100,hwmap=derive_device=vaapi:reverse=1,format=vaapi',
++              'hwmap=derive_device=opencl,tonemap_opencl=desat=0:format=nv12:matrix=bt709:primaries=bt709:transfer=bt709:range=tv:tonemap=hable:tonemap_mode=lum:peak=100,hwmap=derive_device=vaapi:reverse=1,format=vaapi',
+             ),
+           ]),
+           twoPass: false,
+@@ -3605,6 +3620,83 @@ describe(MediaService.name, () => {
+       );
+     });
+ 
++    it('should use max mode and the signal peak for bt2390 tone-mapping with vaapi', async () => {
++      mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamHDR });
++      mocks.systemMetadata.get.mockResolvedValue({
++        ffmpeg: { accel: TranscodeHardwareAcceleration.Vaapi, accelDecode: true, tonemap: ToneMapping.Bt2390 },
++      });
++      await sut.handleVideoConversion({ id: 'video-id' });
++      expect(mocks.media.transcode).toHaveBeenCalledWith(
++        '/original/path.ext',
++        expect.any(String),
++        expect.objectContaining({
++          outputOptions: expect.arrayContaining([
++            expect.stringContaining(
++              'hwmap=derive_device=opencl,tonemap_opencl=desat=0:format=nv12:matrix=bt709:primaries=bt709:transfer=bt709:range=tv:tonemap=bt2390:tonemap_mode=max,hwmap=derive_device=vaapi:reverse=1,format=vaapi',
++            ),
++          ]),
++        }),
++      );
++    });
++
++    it('should use bt2390 tone-mapping without peak in software', async () => {
++      mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamHDR });
++      mocks.systemMetadata.get.mockResolvedValue({
++        ffmpeg: { accel: TranscodeHardwareAcceleration.Disabled, tonemap: ToneMapping.Bt2390 },
++      });
++      await sut.handleVideoConversion({ id: 'video-id' });
++      expect(mocks.media.transcode).toHaveBeenCalledWith(
++        '/original/path.ext',
++        expect.any(String),
++        expect.objectContaining({
++          outputOptions: expect.arrayContaining([
++            expect.stringContaining('tonemapx=tonemap=bt2390:desat=0:p=bt709:t=bt709:m=bt709:r=tv:format=yuv420p'),
++          ]),
++        }),
++      );
++    });
++
++    it('should tone-map dolby vision without a compatible base layer', async () => {
++      mocks.assetJob.getForVideoConversion.mockResolvedValue({
++        ...asset,
++        ...probeStub.videoStreamDolbyVision,
++        videoStream: {
++          ...probeStub.videoStreamDolbyVision.videoStream,
++          colorTransfer: ColorTransfer.Unknown,
++          dvProfile: DvProfile.Dvhe05,
++          dvBlSignalCompatibilityId: DvSignalCompatibility.None,
++        },
++      });
++      mocks.systemMetadata.get.mockResolvedValue({
++        ffmpeg: { accel: TranscodeHardwareAcceleration.Vaapi, accelDecode: true, tonemap: ToneMapping.Bt2390 },
++      });
++      await sut.handleVideoConversion({ id: 'video-id' });
++      expect(mocks.media.transcode).toHaveBeenCalledWith(
++        '/original/path.ext',
++        expect.any(String),
++        expect.objectContaining({
++          outputOptions: expect.arrayContaining([expect.stringContaining('tonemap_opencl=')]),
++        }),
++      );
++    });
++
++    it('should tone-map hlg with tonemapx for nvenc', async () => {
++      mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamDolbyVision });
++      mocks.systemMetadata.get.mockResolvedValue({
++        ffmpeg: { accel: TranscodeHardwareAcceleration.Nvenc, accelDecode: true, tonemap: ToneMapping.Bt2390 },
++      });
++      await sut.handleVideoConversion({ id: 'video-id' });
++      expect(mocks.media.transcode).toHaveBeenCalledWith(
++        '/original/path.ext',
++        expect.any(String),
++        expect.objectContaining({
++          outputOptions: expect.arrayContaining([
++            'scale_cuda=-2:720,hwdownload,format=p010,tonemapx=tonemap=bt2390:desat=0:p=bt709:t=bt709:m=bt709:r=tv:format=yuv420p,hwupload_cuda',
++          ]),
++        }),
++      );
++    });
++
+     it('should set format to nv12 for vaapi if input is not yuv420p', async () => {
+       mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStream10Bit });
+       mocks.systemMetadata.get.mockResolvedValue({
+@@ -3862,7 +3954,7 @@ describe(MediaService.name, () => {
+           ]),
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'scale_rkrga=-2:720:format=p010:afbc=1:async_depth=4,hwmap=derive_device=opencl:mode=read,tonemap_opencl=format=nv12:r=pc:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0:tonemap_mode=lum:peak=100,hwmap=derive_device=rkmpp:mode=write:reverse=1,format=drm_prime',
++              'scale_rkrga=-2:720:format=p010:afbc=1:async_depth=4,hwmap=derive_device=opencl:mode=read,tonemap_opencl=format=nv12:r=tv:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0:tonemap_mode=lum:peak=100,hwmap=derive_device=rkmpp:mode=write:reverse=1,format=drm_prime',
+             ),
+           ]),
+           twoPass: false,
+@@ -3910,7 +4002,7 @@ describe(MediaService.name, () => {
+           inputOptions: [],
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=yuv420p',
++              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p',
+             ),
+           ]),
+           twoPass: false,
+@@ -3932,7 +4024,7 @@ describe(MediaService.name, () => {
+           inputOptions: expect.any(Array),
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=yuv420p',
++              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p',
+             ),
+           ]),
+           twoPass: false,
+@@ -3955,7 +4047,7 @@ describe(MediaService.name, () => {
+             '-c:a',
+             'copy',
+             '-vf',
+-            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=yuv420p',
++            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p',
+           ]),
+           twoPass: false,
+         }),
+@@ -3977,7 +4069,7 @@ describe(MediaService.name, () => {
+             '-c:a',
+             'copy',
+             '-vf',
+-            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=yuv420p',
++            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p',
+           ]),
+           twoPass: false,
+         }),
+diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
+index 0ad9ff1..5cf63ed 100644
+--- a/server/src/services/media.service.ts
++++ b/server/src/services/media.service.ts
+@@ -18,6 +18,7 @@ import {
+   QueueName,
+   RawExtractedFormat,
+   StorageFolder,
++  ToneMapping,
+   TranscodeHardwareAcceleration,
+   TranscodePolicy,
+   TranscodeTarget,
+@@ -41,7 +42,7 @@ import type {
+ import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
+ import { tokenizeForSearch } from 'src/utils/database.js';
+ import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
+-import { BaseConfig, ThumbnailConfig } from 'src/utils/media.js';
++import { BaseConfig, ThumbnailConfig, isHdrVideo } from 'src/utils/media.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+ import { batched, clamp } from 'src/utils/misc.js';
+ import { getOutputDimensions } from 'src/utils/transform.js';
+@@ -602,6 +603,15 @@ export class MediaService extends BaseService {
+     }
+ 
+     let { ffmpeg } = await this.getConfig({ withCache: true });
++    if (
++      ffmpeg.accel === TranscodeHardwareAcceleration.Qsv &&
++      ffmpeg.accelDecode &&
++      ffmpeg.tonemap !== ToneMapping.Disabled &&
++      isHdrVideo(videoStream)
++    ) {
++      // QSVのhw復号はHDRの付随情報(上限輝度、Dolby Vision)を落とし、明るさが変わる→CPUで復号
++      ffmpeg = { ...ffmpeg, accelDecode: false };
++    }
+     const target = this.getTranscodeTarget(ffmpeg, videoStream, audioStream);
+     if (target === TranscodeTarget.None && !this.isRemuxRequired(ffmpeg, format)) {
+       const encodedVideo = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
+diff --git a/server/src/utils/media.ts b/server/src/utils/media.ts
+index 69327bd..4659c10 100644
+--- a/server/src/utils/media.ts
++++ b/server/src/utils/media.ts
+@@ -12,6 +12,7 @@ import {
+   ColorMatrix,
+   ColorPrimaries,
+   ColorTransfer,
++  DvSignalCompatibility,
+   ToneMapping,
+   TranscodeHardwareAcceleration,
+   TranscodeTarget,
+@@ -29,6 +30,12 @@ import type {
+   VideoTuning,
+ } from 'src/types.js';
+ 
++// HDR=PQ、HLG、互換の基本層が無いDolby Vision(profile 5等。基本層はIPTPQc2、RPUを当てて変換)
++export const isHdrVideo = (videoStream: VideoStreamInfo): boolean =>
++  videoStream.colorTransfer === ColorTransfer.Smpte2084 ||
++  videoStream.colorTransfer === ColorTransfer.AribStdB67 ||
++  (videoStream.dvProfile !== null && videoStream.dvBlSignalCompatibilityId === DvSignalCompatibility.None);
++
+ export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.abs(videoStream.rotation) === 90;
+ 
+ // whether the video is portrait once its rotation is applied
+@@ -358,10 +365,35 @@ export class BaseConfig implements VideoCodecSWConfig {
+   }
+ 
+   shouldToneMap(videoStream: VideoStreamInfo) {
+-    return (
+-      this.config.tonemap !== ToneMapping.Disabled &&
+-      (videoStream.colorTransfer === ColorTransfer.Smpte2084 || videoStream.colorTransfer === ColorTransfer.AribStdB67)
+-    );
++    return this.config.tonemap !== ToneMapping.Disabled && isHdrVideo(videoStream);
++  }
++
++  // 変換後の色範囲。動画=limited(tv、動画の標準)、ThumbnailConfigの画像=full(pc)
++  getToneMapRange() {
++    return 'tv';
++  }
++
++  // bt2390=最も明るい色で圧縮(max)、peakは信号の値(白飛びが少なく元の明るさに近い)。他の方式はupstreamのまま
++  getToneMapTuning({ hasMode }: { hasMode: boolean }) {
++    if (this.config.tonemap === ToneMapping.Bt2390) {
++      // tonemapxにmodeは無く、明るさはtonemap_openclのmaxと同じ(実測)
++      return hasMode ? ['tonemap_mode=max'] : [];
++    }
++    return hasMode ? ['tonemap_mode=lum', 'peak=100'] : ['peak=100'];
++  }
++
++  getToneMapXOptions() {
++    const { primaries, transfer, matrix } = this.getColors();
++    return [
++      `tonemap=${this.config.tonemap}`,
++      'desat=0',
++      `p=${primaries}`,
++      `t=${transfer}`,
++      `m=${matrix}`,
++      `r=${this.getToneMapRange()}`,
++      ...this.getToneMapTuning({ hasMode: false }),
++      'format=yuv420p',
++    ].join(':');
+   }
+ 
+   getScaling(videoStream: VideoStreamInfo, mult = 2) {
+@@ -404,9 +436,7 @@ export class BaseConfig implements VideoCodecSWConfig {
+       return [];
+     }
+ 
+-    const { primaries, transfer, matrix } = this.getColors();
+-    const options = `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`;
+-    return [options];
++    return [`tonemapx=${this.getToneMapXOptions()}`];
+   }
+ 
+   getAudioEncoder(): string {
+@@ -547,6 +577,10 @@ export class ThumbnailConfig extends BaseConfig {
+   getScaling(videoStream: VideoStreamInfo) {
+     return super.getScaling(videoStream) + ':flags=lanczos+accurate_rnd+full_chroma_int:out_range=pc';
+   }
++
++  getToneMapRange() {
++    return 'pc';
++  }
+ }
+ 
+ export class H264Config extends BaseConfig {
+@@ -755,6 +789,14 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
+ 
+   getFilterOptions(videoStream: VideoStreamInfo) {
+     const options = [];
++    if (this.shouldToneMap(videoStream) && videoStream.colorTransfer === ColorTransfer.AribStdB67) {
++      // tonemap_cuda(jellyfin-ffmpeg 7.1)はHLGをほぼ黒にする(jellyfin-ffmpeg #775、8.xで修正)→CPUのtonemapx
++      if (this.shouldScale(videoStream)) {
++        options.push(`scale_cuda=${this.getScaling(videoStream)}`);
++      }
++      options.push('hwdownload', 'format=p010', `tonemapx=${this.getToneMapXOptions()}`, 'hwupload_cuda');
++      return options;
++    }
+     const tonemapOptions = this.getToneMapping(videoStream);
+     if (this.shouldScale(videoStream) || (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p'))) {
+       options.push(`scale_cuda=${this.getScaling(videoStream)}`);
+@@ -776,11 +818,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
+       'desat=0',
+       `matrix=${matrix}`,
+       `primaries=${primaries}`,
+-      'range=pc',
++      `range=${this.getToneMapRange()}`,
+       `tonemap=${this.config.tonemap}`,
+-      'tonemap_mode=lum',
+       `transfer=${transfer}`,
+-      'peak=100',
++      ...this.getToneMapTuning({ hasMode: true }),
+     ];
+ 
+     return [`tonemap_cuda=${tonemapOptions.join(':')}`];
+@@ -923,10 +964,9 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
+       `matrix=${matrix}`,
+       `primaries=${primaries}`,
+       `transfer=${transfer}`,
+-      'range=pc',
++      `range=${this.getToneMapRange()}`,
+       `tonemap=${this.config.tonemap}`,
+-      'tonemap_mode=lum',
+-      'peak=100',
++      ...this.getToneMapTuning({ hasMode: true }),
+     ];
+ 
+     return [
+@@ -1050,10 +1090,9 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
+       `matrix=${matrix}`,
+       `primaries=${primaries}`,
+       `transfer=${transfer}`,
+-      'range=pc',
++      `range=${this.getToneMapRange()}`,
+       `tonemap=${this.config.tonemap}`,
+-      'tonemap_mode=lum',
+-      'peak=100',
++      ...this.getToneMapTuning({ hasMode: true }),
+     ];
+ 
+     return [
+@@ -1120,13 +1159,23 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
+ 
+   getFilterOptions(videoStream: VideoStreamInfo) {
+     if (this.shouldToneMap(videoStream)) {
+-      const { primaries, transfer, matrix } = this.getColors();
+       if (this.interfaces.mali) {
++        const { primaries, transfer, matrix } = this.getColors();
++        const tonemapOptions = [
++          'format=nv12',
++          `r=${this.getToneMapRange()}`,
++          `p=${primaries}`,
++          `t=${transfer}`,
++          `m=${matrix}`,
++          `tonemap=${this.config.tonemap}`,
++          'desat=0',
++          ...this.getToneMapTuning({ hasMode: true }),
++        ];
+         return [
+           // use RKMPP for scaling, OpenCL for tone mapping
+           `scale_rkrga=${this.getScaling(videoStream)}:format=p010:afbc=1:async_depth=4`,
+           'hwmap=derive_device=opencl:mode=read',
+-          `tonemap_opencl=format=nv12:r=pc:p=${primaries}:t=${transfer}:m=${matrix}:tonemap=${this.config.tonemap}:desat=0:tonemap_mode=lum:peak=100`,
++          `tonemap_opencl=${tonemapOptions.join(':')}`,
+           'hwmap=derive_device=rkmpp:mode=write:reverse=1',
+           'format=drm_prime',
+         ];
+@@ -1136,7 +1185,7 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
+         `scale_rkrga=${this.getScaling(videoStream)}:format=p010:afbc=1:async_depth=4`,
+         'hwdownload',
+         'format=p010',
+-        `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`,
++        `tonemapx=${this.getToneMapXOptions()}`,
+         'hwupload',
+       ];
+     }
+diff --git a/web/src/routes/admin/system-settings/FFmpegSettings.svelte b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
+index 2bae0a0..50a634e 100644
+--- a/web/src/routes/admin/system-settings/FFmpegSettings.svelte
++++ b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
+@@ -256,6 +256,10 @@
+               bind:value={configToEdit.ffmpeg.tonemap}
+               name="tonemap"
+               options={[
++                {
++                  value: ToneMapping.Bt2390,
++                  text: 'BT.2390',
++                },
+                 {
+                   value: ToneMapping.Hable,
+                   text: 'Hable',

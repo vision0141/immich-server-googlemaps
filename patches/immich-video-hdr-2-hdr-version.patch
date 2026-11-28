@@ -367,7 +367,7 @@ index 6425a21..25e84c9 100644
    async isPendingSyncReset(id: string) {
      const result = await this.db
 diff --git a/server/src/services/asset-media.service.spec.ts b/server/src/services/asset-media.service.spec.ts
-index 1df6dc1..1b40a37 100644
+index 1df6dc1..b392734 100644
 --- a/server/src/services/asset-media.service.spec.ts
 +++ b/server/src/services/asset-media.service.spec.ts
 @@ -170,6 +170,8 @@ const assetEntity = Object.freeze({
@@ -387,7 +387,7 @@ index 1df6dc1..1b40a37 100644
        });
  
        await expect(sut.playbackVideo(authStub.admin, asset.id)).resolves.toEqual(
-@@ -820,12 +823,65 @@ describe(AssetMediaService.name, () => {
+@@ -820,12 +823,67 @@ describe(AssetMediaService.name, () => {
        );
      });
  
@@ -405,6 +405,7 @@ index 1df6dc1..1b40a37 100644
 +        const client = { userAgent: chrome, wantsHdr: true, isFirstRequest: true };
 +        await expect(sut.playbackVideo(authStub.admin, 'asset-id', client)).resolves.toMatchObject({
 +          path: '/hdr.mp4',
++          cacheControl: CacheControl.PrivateWithoutCache,
 +        });
 +      });
 +
@@ -413,6 +414,7 @@ index 1df6dc1..1b40a37 100644
 +        const client = { userAgent: chrome, wantsHdr: false, isFirstRequest: true };
 +        await expect(sut.playbackVideo(authStub.admin, 'asset-id', client)).resolves.toMatchObject({
 +          path: '/sdr.mp4',
++          cacheControl: CacheControl.PrivateWithoutCache,
 +        });
 +      });
 +
@@ -454,7 +456,7 @@ index 1df6dc1..1b40a37 100644
  
        await expect(sut.playbackVideo(authStub.admin, asset.id)).resolves.toEqual(
 diff --git a/server/src/services/asset-media.service.ts b/server/src/services/asset-media.service.ts
-index 15d3564..6a9a248 100644
+index 15d3564..2c0e71b 100644
 --- a/server/src/services/asset-media.service.ts
 +++ b/server/src/services/asset-media.service.ts
 @@ -35,7 +35,7 @@ import { asUploadRequest, onBeforeLink } from 'src/utils/asset.util.js';
@@ -479,7 +481,7 @@ index 15d3564..6a9a248 100644
      await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
  
      const asset = await this.assetRepository.getForVideo(id);
-@@ -309,7 +313,10 @@ export class AssetMediaService extends BaseService {
+@@ -309,15 +313,35 @@ export class AssetMediaService extends BaseService {
        throw new NotFoundException('Asset not found or asset is not a video');
      }
  
@@ -491,7 +493,10 @@ index 15d3564..6a9a248 100644
  
      return new ImmichFileResponse({
        path: filepath,
-@@ -318,6 +325,22 @@ export class AssetMediaService extends BaseService {
+       contentType: mimeTypes.lookup(filepath),
+-      cacheControl: CacheControl.PrivateWithCache,
++      // HDR版のある動画は毎回確かめさせ(変わらなければ304)、合格表の変更を端末の控えより先に効かせる
++      cacheControl: asset.encodedVideoHdrPath ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
      });
    }
  

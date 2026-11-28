@@ -1,0 +1,1325 @@
+diff --git a/i18n/en.json b/i18n/en.json
+index 5025bc8..fd96daf 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -437,6 +437,12 @@
+     "transcoding_hardware_acceleration_description": "Experimental: faster transcoding but may reduce quality at same bitrate",
+     "transcoding_hardware_decoding": "Hardware decoding",
+     "transcoding_hardware_decoding_setting_description": "Enables end-to-end acceleration instead of only accelerating encoding. May not work on all videos.",
++    "transcoding_hdr_video": "HDR version",
++    "transcoding_hdr_video_clients": "Clients that get the HDR version",
++    "transcoding_hdr_video_clients_description": "Comma separated. Web: web/<os>/<browser> (only with an HDR screen), app: app/<os>/<model>, * matches anything. Each playback is logged with the name it got. Others get SDR.",
++    "transcoding_hdr_video_description": "Also encode HDR videos as 10-bit AV1 keeping the original HLG/PQ, and serve it only to the listed clients",
++    "transcoding_hdr_video_enabled": "Encode the HDR version",
++    "transcoding_hdr_video_enabled_description": "Needs AV1 as the target codec and software, VAAPI or QSV. Run Missing in Video Transcoding to encode only the missing HDR versions.",
+     "transcoding_max_b_frames": "Maximum B-frames",
+     "transcoding_max_b_frames_description": "Higher values improve compression efficiency, but slow down encoding. May not be compatible with hardware acceleration on older devices. 0 disables B-frames, while -1 sets this value automatically.",
+     "transcoding_max_bitrate": "Maximum bitrate",
+diff --git a/i18n/ja.json b/i18n/ja.json
+index 584af57..f949ae1 100644
+--- a/i18n/ja.json
++++ b/i18n/ja.json
+@@ -431,6 +431,12 @@
+     "transcoding_hardware_acceleration_description": "より高速ですが、同じビットレートではより低品質になります（実験的）",
+     "transcoding_hardware_decoding": "ハードウェアデコード",
+     "transcoding_hardware_decoding_setting_description": "エンコードだけでなく、エンドツーエンドのアクセラレーションを有効にします。すべての動画で動作するとは限りません。",
++    "transcoding_hdr_video": "HDR版",
++    "transcoding_hdr_video_clients": "HDR版を渡す端末",
++    "transcoding_hdr_video_clients_description": "カンマ区切り。Web=web/<OS>/<ブラウザー>(HDRの画面の時だけ)、アプリ=app/<OS>/<機種>、*=任意。再生の始めに付いた名前をログへ記録。他はSDR。",
++    "transcoding_hdr_video_description": "HDR動画を元のHLG/PQのまま10bit AV1でも変換し、載せた端末にだけ渡す",
++    "transcoding_hdr_video_enabled": "HDR版を作る",
++    "transcoding_hdr_video_enabled_description": "変換先がAV1、ソフトウェア/VAAPI/QSVの時だけ。動画変換の「未処理」でHDR版の無い物だけ作る。",
+     "transcoding_max_b_frames": "最大Bフレーム",
+     "transcoding_max_b_frames_description": "値を高くすると圧縮効率が向上しますが、エンコード速度が遅くなります。古いデバイスのハードウェアアクセラレーションでは対応していない場合があります。\"0\" はBフレームを無効にし、\"-1\" はこの値を自動的に設定します。",
+     "transcoding_max_bitrate": "最大ビットレート",
+diff --git a/open-api/immich-openapi-specs.json b/open-api/immich-openapi-specs.json
+index 7bf9643..8d2141f 100644
+--- a/open-api/immich-openapi-specs.json
++++ b/open-api/immich-openapi-specs.json
+@@ -19136,6 +19136,9 @@
+             "minimum": 0,
+             "type": "integer"
+           },
++          "hdrVideo": {
++            "$ref": "#/components/schemas/AdminConfigFFmpegHdrVideoDto"
++          },
+           "maxBitrate": {
+             "description": "Max bitrate",
+             "type": "string"
+@@ -19198,6 +19201,7 @@
+           "cqMode",
+           "crf",
+           "gopSize",
++          "hdrVideo",
+           "maxBitrate",
+           "preferredHwDevice",
+           "preset",
+@@ -19214,6 +19218,27 @@
+         ],
+         "type": "object"
+       },
++      "AdminConfigFFmpegHdrVideoDto": {
++        "properties": {
++          "clients": {
++            "description": "Clients that receive the HDR version, e.g. web/windows/chrome or app/ios/* (others get SDR)",
++            "items": {
++              "minLength": 1,
++              "type": "string"
++            },
++            "type": "array"
++          },
++          "enabled": {
++            "description": "Also encode an HDR version (10-bit AV1, original HLG/PQ) of HDR videos",
++            "type": "boolean"
++          }
++        },
++        "required": [
++          "clients",
++          "enabled"
++        ],
++        "type": "object"
++      },
+       "AdminConfigFFmpegRealtimeDto": {
+         "properties": {
+           "enabled": {
+@@ -21161,7 +21186,8 @@
+           "preview",
+           "thumbnail",
+           "sidecar",
+-          "encoded_video"
++          "encoded_video",
++          "encoded_video_hdr"
+         ],
+         "type": "string"
+       },
+diff --git a/packages/sdk/src/fetch-client.ts b/packages/sdk/src/fetch-client.ts
+index 7f788bb..c4a7748 100644
+--- a/packages/sdk/src/fetch-client.ts
++++ b/packages/sdk/src/fetch-client.ts
+@@ -75,6 +75,12 @@ export type AdminConfigFFmpegRealtimeDto = {
+     /** Video codecs to use for real-time HLS transcoding */
+     videoCodecs: VideoCodec[];
+ };
++export type AdminConfigFFmpegHdrVideoDto = {
++    /** Clients that receive the HDR version, e.g. web/windows/chrome or app/ios/* (others get SDR) */
++    clients: string[];
++    /** Also encode an HDR version (10-bit AV1, original HLG/PQ) of HDR videos */
++    enabled: boolean;
++};
+ export type AdminConfigFFmpegDto = {
+     accel: TranscodeHWAccel;
+     /** Accelerated decode */
+@@ -92,6 +98,7 @@ export type AdminConfigFFmpegDto = {
+     crf: number;
+     /** GOP size */
+     gopSize: number;
++    hdrVideo: AdminConfigFFmpegHdrVideoDto;
+     /** Max bitrate */
+     maxBitrate: string;
+     /** Preferred hardware device */
+@@ -8501,7 +8508,8 @@ export enum AssetFileType {
+     Preview = "preview",
+     Thumbnail = "thumbnail",
+     Sidecar = "sidecar",
+-    EncodedVideo = "encoded_video"
++    EncodedVideo = "encoded_video",
++    EncodedVideoHdr = "encoded_video_hdr"
+ }
+ export enum AssetMediaStatus {
+     Created = "created",
+diff --git a/server/src/controllers/asset-media.controller.ts b/server/src/controllers/asset-media.controller.ts
+index 1646c86..537ee62 100644
+--- a/server/src/controllers/asset-media.controller.ts
++++ b/server/src/controllers/asset-media.controller.ts
+@@ -171,10 +171,18 @@ export class AssetMediaController {
+   async playAssetVideo(
+     @Auth() auth: AuthDto,
+     @Param() { id }: UUIDParamDto,
++    @Req() req: Request,
+     @Res() res: Response,
+     @Next() next: NextFunction,
+   ) {
+-    await sendFile(res, next, () => this.service.playbackVideo(auth, id), this.logger);
++    const { range } = req.headers;
++    const client = {
++      userAgent: req.headers['user-agent'],
++      deviceModel: req.headers['devicemodel'] as string | undefined,
++      wantsHdr: req.query.hdr === '1',
++      isFirstRequest: !range || range.startsWith('bytes=0-'),
++    };
++    await sendFile(res, next, () => this.service.playbackVideo(auth, id, client), this.logger);
+   }
+ 
+   @Post('bulk-upload-check')
+diff --git a/server/src/cores/storage.core.ts b/server/src/cores/storage.core.ts
+index 405e564..b64b83f 100644
+--- a/server/src/cores/storage.core.ts
++++ b/server/src/cores/storage.core.ts
+@@ -133,6 +133,10 @@ export class StorageCore {
+     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${asset.id}.mp4`);
+   }
+ 
++  static getEncodedVideoHdrPath(asset: ThumbnailPathEntity) {
++    return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${asset.id}-hdr.mp4`);
++  }
++
+   static getHlsSessionFolder({ ownerId, sessionId }: HlsSessionFolder) {
+     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, ownerId, sessionId);
+   }
+@@ -172,12 +176,21 @@ export class StorageCore {
+ 
+   async moveAssetVideo(asset: StorageAsset) {
+     const encodedVideoFile = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
+-    return this.moveFile({
++    await this.moveFile({
+       entityId: asset.id,
+       pathType: AssetPathType.EncodedVideo,
+       oldPath: encodedVideoFile?.path || null,
+       newPath: StorageCore.getEncodedVideoPath(asset),
+     });
++    const encodedVideoHdrFile = getAssetFile(asset.files, AssetFileType.EncodedVideoHdr, { isEdited: false });
++    if (encodedVideoHdrFile) {
++      await this.moveFile({
++        entityId: asset.id,
++        pathType: AssetFileType.EncodedVideoHdr,
++        oldPath: encodedVideoHdrFile.path,
++        newPath: StorageCore.getEncodedVideoHdrPath(asset),
++      });
++    }
+   }
+ 
+   async movePersonFile(person: PersonThumbnailPathEntity & { thumbnailPath: string }, pathType: PersonPathType) {
+@@ -330,6 +343,7 @@ export class StorageCore {
+ 
+       case AssetFileType.FullSize:
+       case AssetFileType.EncodedVideo:
++      case AssetFileType.EncodedVideoHdr:
+       case AssetFileType.Thumbnail:
+       case AssetFileType.Preview:
+       case AssetFileType.Sidecar:
+diff --git a/server/src/dtos/config.dto.ts b/server/src/dtos/config.dto.ts
+index 69b1ecc..1554274 100644
+--- a/server/src/dtos/config.dto.ts
++++ b/server/src/dtos/config.dto.ts
+@@ -143,6 +143,14 @@ const AdminConfigFFmpegSchema = z
+           .meta({ visibility: User }),
+       })
+       .meta({ id: 'AdminConfigFFmpegRealtimeDto' }),
++    hdrVideo: z
++      .object({
++        enabled: configBool.describe('Also encode an HDR version (10-bit AV1, original HLG/PQ) of HDR videos'),
++        clients: z
++          .array(z.string().trim().min(1))
++          .describe('Clients that receive the HDR version, e.g. web/windows/chrome or app/ios/* (others get SDR)'),
++      })
++      .meta({ id: 'AdminConfigFFmpegHdrVideoDto' }),
+   })
+   .meta({ id: 'AdminConfigFFmpegDto' });
+ 
+@@ -630,6 +638,10 @@ export const defaults = Object.freeze<SystemConfig>({
+       videoCodecs: [VideoCodec.H264, VideoCodec.Hevc],
+       resolutions: [HlsVideoResolution.p480, HlsVideoResolution.p720, HlsVideoResolution.p1080],
+     },
++    hdrVideo: {
++      enabled: false,
++      clients: [],
++    },
+   },
+   integrityChecks: {
+     missingFiles: {
+diff --git a/server/src/enum.ts b/server/src/enum.ts
+index f0ac6d3..6a67a79 100644
+--- a/server/src/enum.ts
++++ b/server/src/enum.ts
+@@ -65,6 +65,8 @@ export enum AssetFileType {
+   Thumbnail = 'thumbnail',
+   Sidecar = 'sidecar',
+   EncodedVideo = 'encoded_video',
++  /** HDR版(元のHLG/PQのまま10bit)。合格表に載る端末だけへ渡す */
++  EncodedVideoHdr = 'encoded_video_hdr',
+ }
+ 
+ export const AssetFileTypeSchema = z.enum(AssetFileType).describe('Type of file').meta({ id: 'AssetFileType' });
+diff --git a/server/src/repositories/asset-job.repository.ts b/server/src/repositories/asset-job.repository.ts
+index 5308319..bd1f10f 100644
+--- a/server/src/repositories/asset-job.repository.ts
++++ b/server/src/repositories/asset-job.repository.ts
+@@ -4,7 +4,7 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
+ import { InjectKysely } from 'nestjs-kysely';
+ import { columns } from 'src/database.js';
+ import { DummyValue, GenerateSql } from 'src/decorators.js';
+-import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
++import { AssetFileType, AssetStatus, AssetType, AssetVisibility, ColorTransfer } from 'src/enum.js';
+ import { DB } from 'src/schema/index.js';
+ import {
+   anyUuid,
+@@ -92,7 +92,11 @@ export class AssetJobRepository {
+               conditions.push(
+                 and([
+                   not(exists(file(AssetFileType.FullSize))),
+-                  eb(sql`lower(f_unaccent(asset."originalFileName"))`, 'like', sql`any(array[${isWebUnsupported}]::text[])`),
++                  eb(
++                    sql`lower(f_unaccent(asset."originalFileName"))`,
++                    'like',
++                    sql`any(array[${isWebUnsupported}]::text[])`,
++                  ),
+                 ]),
+               );
+             }
+@@ -323,22 +327,58 @@ export class AssetJobRepository {
+   }
+ 
+   @GenerateSql({ params: [], stream: true })
+-  streamForVideoConversion(force?: boolean) {
++  streamForVideoConversion(force?: boolean, withHdrVideo?: boolean) {
+     return this.db
+       .selectFrom('asset')
+       .select(['asset.id'])
++      .select((eb) =>
++        eb
++          .exists(
++            eb
++              .selectFrom('asset_file')
++              .select('asset_file.id')
++              .whereRef('asset_file.assetId', '=', 'asset.id')
++              .where('asset_file.type', '=', sql.lit(AssetFileType.EncodedVideo)),
++          )
++          .as('hasEncodedVideo'),
++      )
+       .where('asset.type', '=', sql.lit(AssetType.Video))
+       .$if(!force, (qb) =>
+         qb.where((eb) =>
+-          eb.not(
+-            eb.exists(
+-              eb
+-                .selectFrom('asset_file')
+-                .select('asset_file.id')
+-                .whereRef('asset_file.assetId', '=', 'asset.id')
+-                .where('asset_file.type', '=', sql.lit(AssetFileType.EncodedVideo)),
++          eb.or([
++            eb.not(
++              eb.exists(
++                eb
++                  .selectFrom('asset_file')
++                  .select('asset_file.id')
++                  .whereRef('asset_file.assetId', '=', 'asset.id')
++                  .where('asset_file.type', '=', sql.lit(AssetFileType.EncodedVideo)),
++              ),
+             ),
+-          ),
++            // HDR版の無いHDR動画(作れるかの細かい判定はジョブ)
++            ...(withHdrVideo
++              ? [
++                  eb.and([
++                    eb.exists(
++                      eb
++                        .selectFrom('asset_video')
++                        .select('asset_video.assetId')
++                        .whereRef('asset_video.assetId', '=', 'asset.id')
++                        .where('asset_video.colorTransfer', 'in', [ColorTransfer.Smpte2084, ColorTransfer.AribStdB67]),
++                    ),
++                    eb.not(
++                      eb.exists(
++                        eb
++                          .selectFrom('asset_file')
++                          .select('asset_file.id')
++                          .whereRef('asset_file.assetId', '=', 'asset.id')
++                          .where('asset_file.type', '=', sql.lit(AssetFileType.EncodedVideoHdr)),
++                      ),
++                    ),
++                  ]),
++                ]
++              : []),
++          ]),
+         ),
+       )
+       .where('asset.deletedAt', 'is', null)
+diff --git a/server/src/repositories/asset.repository.ts b/server/src/repositories/asset.repository.ts
+index 6bf649b..be1fb3e 100644
+--- a/server/src/repositories/asset.repository.ts
++++ b/server/src/repositories/asset.repository.ts
+@@ -1208,6 +1208,7 @@ export class AssetRepository {
+       .selectFrom('asset')
+       .select(['asset.originalPath'])
+       .select((eb) => withFilePath(eb, AssetFileType.EncodedVideo).as('encodedVideoPath'))
++      .select((eb) => withFilePath(eb, AssetFileType.EncodedVideoHdr).as('encodedVideoHdrPath'))
+       .where('asset.id', '=', id)
+       .where('asset.type', '=', AssetType.Video)
+       .executeTakeFirst();
+diff --git a/server/src/repositories/session.repository.ts b/server/src/repositories/session.repository.ts
+index 6425a21..25e84c9 100644
+--- a/server/src/repositories/session.repository.ts
++++ b/server/src/repositories/session.repository.ts
+@@ -35,6 +35,15 @@ export class SessionRepository {
+       .executeTakeFirst();
+   }
+ 
++  @GenerateSql({ params: [DummyValue.UUID] })
++  getDevice(id: string) {
++    return this.db
++      .selectFrom('session')
++      .select(['deviceOS', 'deviceType', 'appVersion'])
++      .where('id', '=', id)
++      .executeTakeFirst();
++  }
++
+   @GenerateSql({ params: [DummyValue.UUID] })
+   async isPendingSyncReset(id: string) {
+     const result = await this.db
+diff --git a/server/src/services/asset-media.service.spec.ts b/server/src/services/asset-media.service.spec.ts
+index 1df6dc1..1b40a37 100644
+--- a/server/src/services/asset-media.service.spec.ts
++++ b/server/src/services/asset-media.service.spec.ts
+@@ -170,6 +170,8 @@ const assetEntity = Object.freeze({
+   livePhotoVideoId: null,
+ } as MapAsset);
+ 
++const hdrVideo = (clients: string[]) => ({ ffmpeg: { hdrVideo: { enabled: true, clients } } });
++
+ describe(AssetMediaService.name, () => {
+   let sut: AssetMediaService;
+   let mocks: ServiceMocks;
+@@ -809,6 +811,7 @@ describe(AssetMediaService.name, () => {
+       mocks.asset.getForVideo.mockResolvedValue({
+         originalPath: asset.originalPath,
+         encodedVideoPath: asset.files[0].path,
++        encodedVideoHdrPath: null,
+       });
+ 
+       await expect(sut.playbackVideo(authStub.admin, asset.id)).resolves.toEqual(
+@@ -820,12 +823,65 @@ describe(AssetMediaService.name, () => {
+       );
+     });
+ 
++    describe('hdr version', () => {
++      const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0 Safari/537.36';
++      const video = { originalPath: '/original.mov', encodedVideoPath: '/sdr.mp4', encodedVideoHdrPath: '/hdr.mp4' };
++
++      beforeEach(() => {
++        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-id']));
++        mocks.asset.getForVideo.mockResolvedValue(video);
++      });
++
++      it('should return the hdr version to a listed client', async () => {
++        mocks.systemMetadata.get.mockResolvedValue(hdrVideo(['web/windows/chrome']));
++        const client = { userAgent: chrome, wantsHdr: true, isFirstRequest: true };
++        await expect(sut.playbackVideo(authStub.admin, 'asset-id', client)).resolves.toMatchObject({
++          path: '/hdr.mp4',
++        });
++      });
++
++      it('should return sdr to a web browser without an hdr screen', async () => {
++        mocks.systemMetadata.get.mockResolvedValue(hdrVideo(['web/windows/chrome']));
++        const client = { userAgent: chrome, wantsHdr: false, isFirstRequest: true };
++        await expect(sut.playbackVideo(authStub.admin, 'asset-id', client)).resolves.toMatchObject({
++          path: '/sdr.mp4',
++        });
++      });
++
++      it('should return sdr to a client that is not listed', async () => {
++        mocks.systemMetadata.get.mockResolvedValue(hdrVideo(['web/windows/edge']));
++        const client = { userAgent: chrome, wantsHdr: true, isFirstRequest: false };
++        await expect(sut.playbackVideo(authStub.admin, 'asset-id', client)).resolves.toMatchObject({
++          path: '/sdr.mp4',
++        });
++      });
++
++      it('should use the device recorded for the app session', async () => {
++        mocks.systemMetadata.get.mockResolvedValue(hdrVideo(['app/ios/*']));
++        mocks.session.getDevice.mockResolvedValue({ deviceOS: 'iOS', deviceType: 'iPhone18,3', appVersion: '3.2.1' });
++        const client = { userAgent: 'AppleCoreMedia/1.0.0', wantsHdr: false, isFirstRequest: true };
++        await expect(sut.playbackVideo(authStub.user1, 'asset-id', client)).resolves.toMatchObject({
++          path: '/hdr.mp4',
++        });
++        expect(mocks.session.getDevice).toHaveBeenCalledWith('token-id');
++      });
++
++      it('should return sdr when the hdr version is disabled', async () => {
++        mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { hdrVideo: { enabled: false, clients: ['*'] } } });
++        const client = { userAgent: chrome, wantsHdr: true, isFirstRequest: true };
++        await expect(sut.playbackVideo(authStub.admin, 'asset-id', client)).resolves.toMatchObject({
++          path: '/sdr.mp4',
++        });
++      });
++    });
++
+     it('should fall back to the original path', async () => {
+       const asset = AssetFactory.create({ type: AssetType.Video, originalPath: '/original/path.ext' });
+       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+       mocks.asset.getForVideo.mockResolvedValue({
+         originalPath: asset.originalPath,
+         encodedVideoPath: null,
++        encodedVideoHdrPath: null,
+       });
+ 
+       await expect(sut.playbackVideo(authStub.admin, asset.id)).resolves.toEqual(
+diff --git a/server/src/services/asset-media.service.ts b/server/src/services/asset-media.service.ts
+index 15d3564..6a9a248 100644
+--- a/server/src/services/asset-media.service.ts
++++ b/server/src/services/asset-media.service.ts
+@@ -35,7 +35,7 @@ import { asUploadRequest, onBeforeLink } from 'src/utils/asset.util.js';
+ import { isAssetChecksumConstraint } from 'src/utils/database.js';
+ import { ImmichFileResponse, getFileNameWithoutExtension, getFilenameExtension } from 'src/utils/file.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+-import { fromChecksum } from 'src/utils/request.js';
++import { VideoClient, fromChecksum, getVideoClientKey, isVideoClientListed } from 'src/utils/request.js';
+ 
+ export interface AssetMediaRedirectResponse {
+   targetSize: AssetMediaSize | 'original';
+@@ -300,7 +300,11 @@ export class AssetMediaService extends BaseService {
+     });
+   }
+ 
+-  async playbackVideo(auth: AuthDto, id: string): Promise<ImmichFileResponse> {
++  async playbackVideo(
++    auth: AuthDto,
++    id: string,
++    client?: VideoClient & { isFirstRequest: boolean },
++  ): Promise<ImmichFileResponse> {
+     await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
+ 
+     const asset = await this.assetRepository.getForVideo(id);
+@@ -309,7 +313,10 @@ export class AssetMediaService extends BaseService {
+       throw new NotFoundException('Asset not found or asset is not a video');
+     }
+ 
+-    const filepath = asset.encodedVideoPath || asset.originalPath;
++    const filepath =
++      asset.encodedVideoHdrPath && client && (await this.isHdrVideoClient(auth, id, client))
++        ? asset.encodedVideoHdrPath
++        : asset.encodedVideoPath || asset.originalPath;
+ 
+     return new ImmichFileResponse({
+       path: filepath,
+@@ -318,6 +325,22 @@ export class AssetMediaService extends BaseService {
+     });
+   }
+ 
++  // HDR版を渡すのは管理設定の合格表に載る端末だけ(既定の空=全員SDR)
++  private async isHdrVideoClient(auth: AuthDto, id: string, client: VideoClient & { isFirstRequest: boolean }) {
++    const { ffmpeg } = await this.getConfig({ withCache: true });
++    if (!ffmpeg.hdrVideo.enabled) {
++      return false;
++    }
++    const session = auth.session ? await this.sessionRepository.getDevice(auth.session.id) : undefined;
++    const key = getVideoClientKey(client, session);
++    const isListed = key !== null && isVideoClientListed(key, ffmpeg.hdrVideo.clients);
++    if (client.isFirstRequest) {
++      // 合格表へ載せる名前を調べられるよう、再生の始めだけ記録
++      this.logger.log(`Video ${id} for ${key ?? 'web without an HDR screen'}: ${isListed ? 'HDR' : 'SDR'}`);
++    }
++    return isListed;
++  }
++
+   async bulkUploadCheck(auth: AuthDto, dto: AssetBulkUploadCheckDto): Promise<AssetBulkUploadCheckResponseDto> {
+     const checksums: Buffer[] = dto.assets.map((asset) => fromChecksum(asset.checksum));
+     const results = await this.assetRepository.getByChecksums(auth.user.id, checksums);
+diff --git a/server/src/services/asset.service.ts b/server/src/services/asset.service.ts
+index e53d20f..b80e45a 100644
+--- a/server/src/services/asset.service.ts
++++ b/server/src/services/asset.service.ts
+@@ -360,6 +360,7 @@ export class AssetService extends BaseService {
+       assetFiles.editedPreviewFile?.path,
+       assetFiles.editedThumbnailFile?.path,
+       assetFiles.encodedVideoFile?.path,
++      assetFiles.encodedVideoHdrFile?.path,
+     ];
+ 
+     if (deleteOnDisk) {
+diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
+index 554776f..5696f8f 100644
+--- a/server/src/services/media.service.spec.ts
++++ b/server/src/services/media.service.spec.ts
+@@ -2088,12 +2088,12 @@ describe(MediaService.name, () => {
+   describe('handleQueueVideoConversion', () => {
+     it('should queue all video assets', async () => {
+       const asset = AssetFactory.create({ type: AssetType.Video });
+-      mocks.assetJob.streamForVideoConversion.mockReturnValue(makeStream([asset]));
++      mocks.assetJob.streamForVideoConversion.mockReturnValue(makeStream([{ id: asset.id, hasEncodedVideo: true }]));
+       mocks.person.getAll.mockReturnValue(makeStream());
+ 
+       await sut.handleQueueVideoConversion({ force: true });
+ 
+-      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(true);
++      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(true, false);
+       expect(mocks.job.queueAll).toHaveBeenCalledWith([
+         {
+           name: JobName.AssetEncodeVideo,
+@@ -2104,11 +2104,11 @@ describe(MediaService.name, () => {
+ 
+     it('should queue all video assets without encoded videos', async () => {
+       const asset = AssetFactory.create({ type: AssetType.Video });
+-      mocks.assetJob.streamForVideoConversion.mockReturnValue(makeStream([asset]));
++      mocks.assetJob.streamForVideoConversion.mockReturnValue(makeStream([{ id: asset.id, hasEncodedVideo: false }]));
+ 
+       await sut.handleQueueVideoConversion({});
+ 
+-      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(void 0);
++      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(void 0, false);
+       expect(mocks.job.queueAll).toHaveBeenCalledWith([
+         {
+           name: JobName.AssetEncodeVideo,
+@@ -2119,10 +2119,10 @@ describe(MediaService.name, () => {
+ 
+     it('should queue hidden assets when force is not set', async () => {
+       const asset = AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Hidden });
+-      mocks.assetJob.streamForVideoConversion.mockReturnValue(makeStream([asset]));
++      mocks.assetJob.streamForVideoConversion.mockReturnValue(makeStream([{ id: asset.id, hasEncodedVideo: false }]));
+ 
+       await sut.handleQueueVideoConversion({});
+-      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(void 0);
++      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(void 0, false);
+       expect(mocks.job.queueAll).toHaveBeenCalledWith([
+         {
+           name: JobName.AssetEncodeVideo,
+@@ -2130,6 +2130,24 @@ describe(MediaService.name, () => {
+         },
+       ]);
+     });
++
++    it('should queue only the hdr version for encoded videos', async () => {
++      mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { hdrVideo: { enabled: true, clients: [] } } });
++      mocks.assetJob.streamForVideoConversion.mockReturnValue(
++        makeStream([
++          { id: 'encoded', hasEncodedVideo: true },
++          { id: 'not-encoded', hasEncodedVideo: false },
++        ]),
++      );
++
++      await sut.handleQueueVideoConversion({});
++
++      expect(mocks.assetJob.streamForVideoConversion).toHaveBeenCalledWith(void 0, true);
++      expect(mocks.job.queueAll).toHaveBeenCalledWith([
++        { name: JobName.AssetEncodeVideo, data: { id: 'encoded', hdrOnly: true } },
++        { name: JobName.AssetEncodeVideo, data: { id: 'not-encoded' } },
++      ]);
++    });
+   });
+ 
+   describe('handleVideoConversion', () => {
+@@ -3620,6 +3638,131 @@ describe(MediaService.name, () => {
+       );
+     });
+ 
++    describe('hdr version', () => {
++      const hdrConfig = {
++        ffmpeg: {
++          accel: TranscodeHardwareAcceleration.Vaapi,
++          accelDecode: true,
++          targetVideoCodec: VideoCodec.Av1,
++          tonemap: ToneMapping.Bt2390,
++          hdrVideo: { enabled: true, clients: [] },
++        },
++      };
++
++      it('should also encode a 10-bit hdr version keeping the transfer', async () => {
++        mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamDolbyVision });
++        mocks.systemMetadata.get.mockResolvedValue(hdrConfig);
++
++        await sut.handleVideoConversion({ id: 'video-id' });
++
++        expect(mocks.media.transcode).toHaveBeenCalledTimes(2);
++        expect(mocks.media.transcode).toHaveBeenLastCalledWith(
++          '/original/path.ext',
++          expect.stringMatching(/video-id-hdr\.mp4$/),
++          expect.objectContaining({
++            outputOptions: expect.arrayContaining([
++              'av1_vaapi',
++              '-color_primaries',
++              'bt2020',
++              '-color_trc',
++              'arib-std-b67',
++              '-colorspace',
++              'bt2020nc',
++              '-color_range',
++              'tv',
++              'scale_vaapi=-2:720:mode=hq',
++            ]),
++          }),
++        );
++        expect(mocks.media.transcode.mock.lastCall?.[2].outputOptions.join(' ')).not.toContain('tonemap');
++        expect(mocks.asset.upsertFile).toHaveBeenLastCalledWith(
++          expect.objectContaining({ type: AssetFileType.EncodedVideoHdr, path: expect.stringMatching(/-hdr\.mp4$/) }),
++        );
++      });
++
++      it('should convert to p010 before uploading with software decoding', async () => {
++        mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamDolbyVision });
++        mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { ...hdrConfig.ffmpeg, accelDecode: false } });
++
++        await sut.handleVideoConversion({ id: 'video-id' });
++
++        expect(mocks.media.transcode).toHaveBeenLastCalledWith(
++          '/original/path.ext',
++          expect.stringMatching(/-hdr\.mp4$/),
++          expect.objectContaining({
++            outputOptions: expect.arrayContaining([
++              'format=p010,hwupload=extra_hw_frames=64,scale_vaapi=-2:720:mode=hq:format=p010',
++            ]),
++          }),
++        );
++      });
++
++      it('should encode only the hdr version when asked', async () => {
++        mocks.assetJob.getForVideoConversion.mockResolvedValue({
++          ...asset,
++          ...probeStub.videoStreamDolbyVision,
++          files: [{ id: 'file', type: AssetFileType.EncodedVideo, path: '/encoded.mp4', isEdited: false }],
++        } as any);
++        mocks.systemMetadata.get.mockResolvedValue(hdrConfig);
++
++        await sut.handleVideoConversion({ id: 'video-id', hdrOnly: true });
++
++        expect(mocks.media.transcode).toHaveBeenCalledTimes(1);
++        expect(mocks.media.transcode).toHaveBeenCalledWith(
++          '/original/path.ext',
++          expect.stringMatching(/-hdr\.mp4$/),
++          expect.any(Object),
++        );
++      });
++
++      it('should not encode an hdr version of sdr or dolby vision without a compatible base layer', async () => {
++        mocks.systemMetadata.get.mockResolvedValue(hdrConfig);
++        mocks.assetJob.getForVideoConversion.mockResolvedValue({
++          ...asset,
++          ...probeStub.videoStreamDolbyVision,
++          videoStream: {
++            ...probeStub.videoStreamDolbyVision.videoStream,
++            colorTransfer: ColorTransfer.Smpte2084,
++            dvProfile: DvProfile.Dvhe05,
++            dvBlSignalCompatibilityId: DvSignalCompatibility.None,
++          },
++        });
++        await sut.handleVideoConversion({ id: 'video-id' });
++        expect(mocks.media.transcode).toHaveBeenCalledTimes(1);
++      });
++
++      it('should delete the hdr version when no longer wanted', async () => {
++        mocks.assetJob.getForVideoConversion.mockResolvedValue({
++          ...asset,
++          ...probeStub.videoStreamDolbyVision,
++          files: [{ id: 'hdr', type: AssetFileType.EncodedVideoHdr, path: '/hdr.mp4', isEdited: false }],
++        } as any);
++        mocks.systemMetadata.get.mockResolvedValue({
++          ffmpeg: { ...hdrConfig.ffmpeg, hdrVideo: { enabled: false, clients: [] } },
++        });
++
++        await sut.handleVideoConversion({ id: 'video-id' });
++
++        expect(mocks.media.transcode).toHaveBeenCalledTimes(1);
++        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.FileDelete, data: { files: ['/hdr.mp4'] } });
++        expect(mocks.asset.deleteFiles).toHaveBeenCalledWith([expect.objectContaining({ path: '/hdr.mp4' })]);
++      });
++
++      it('should keep the sdr version when the hdr version fails', async () => {
++        mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamDolbyVision });
++        mocks.systemMetadata.get.mockResolvedValue({
++          ffmpeg: { ...hdrConfig.ffmpeg, accel: TranscodeHardwareAcceleration.Disabled },
++        });
++        mocks.media.transcode.mockResolvedValueOnce().mockRejectedValueOnce(new Error('error'));
++
++        await expect(sut.handleVideoConversion({ id: 'video-id' })).resolves.toBe(JobStatus.Success);
++        expect(mocks.asset.upsertFile).toHaveBeenCalledTimes(1);
++        expect(mocks.asset.upsertFile).toHaveBeenCalledWith(
++          expect.objectContaining({ type: AssetFileType.EncodedVideo }),
++        );
++      });
++    });
++
+     it('should use max mode and the signal peak for bt2390 tone-mapping with vaapi', async () => {
+       mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamHDR });
+       mocks.systemMetadata.get.mockResolvedValue({
+diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
+index 5cf63ed..c686232 100644
+--- a/server/src/services/media.service.ts
++++ b/server/src/services/media.service.ts
+@@ -35,6 +35,7 @@ import type {
+   ImageDimensions,
+   JobItem,
+   JobOf,
++  TranscodeCommand,
+   VideoFormat,
+   VideoInterfaces,
+   VideoStreamInfo,
+@@ -42,7 +43,7 @@ import type {
+ import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
+ import { tokenizeForSearch } from 'src/utils/database.js';
+ import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
+-import { BaseConfig, ThumbnailConfig, isHdrVideo } from 'src/utils/media.js';
++import { BaseConfig, HDR_VIDEO_ACCELS, ThumbnailConfig, hasHdrBaseLayer, isHdrVideo } from 'src/utils/media.js';
+ import { mimeTypes } from 'src/utils/mime-types.js';
+ import { batched, clamp } from 'src/utils/misc.js';
+ import { getOutputDimensions } from 'src/utils/transform.js';
+@@ -570,10 +571,17 @@ export class MediaService extends BaseService {
+   @OnJob({ name: JobName.AssetEncodeVideoQueueAll, queue: QueueName.VideoConversion })
+   async handleQueueVideoConversion(job: JobOf<JobName.AssetEncodeVideoQueueAll>): Promise<JobStatus> {
+     const { force } = job;
++    const { ffmpeg } = await this.getConfig({ withCache: false });
+ 
+-    for await (const assets of batched(this.assetJobRepository.streamForVideoConversion(force))) {
++    // 変換済みでHDR版だけ無い動画はHDR版だけ作る
++    for await (const assets of batched(
++      this.assetJobRepository.streamForVideoConversion(force, ffmpeg.hdrVideo.enabled),
++    )) {
+       await this.jobRepository.queueAll(
+-        assets.map((asset) => ({ name: JobName.AssetEncodeVideo, data: { id: asset.id } })),
++        assets.map((asset) => ({
++          name: JobName.AssetEncodeVideo,
++          data: !force && asset.hasEncodedVideo ? { id: asset.id, hdrOnly: true } : { id: asset.id },
++        })),
+       );
+     }
+ 
+@@ -581,7 +589,7 @@ export class MediaService extends BaseService {
+   }
+ 
+   @OnJob({ name: JobName.AssetEncodeVideo, queue: QueueName.VideoConversion })
+-  async handleVideoConversion({ id }: JobOf<JobName.AssetEncodeVideo>): Promise<JobStatus> {
++  async handleVideoConversion({ id, hdrOnly }: JobOf<JobName.AssetEncodeVideo>): Promise<JobStatus> {
+     const asset = await this.assetJobRepository.getForVideoConversion(id);
+     if (!asset) {
+       return JobStatus.Failed;
+@@ -602,7 +610,8 @@ export class MediaService extends BaseService {
+       return JobStatus.Failed;
+     }
+ 
+-    let { ffmpeg } = await this.getConfig({ withCache: true });
++    const { ffmpeg: config } = await this.getConfig({ withCache: true });
++    let ffmpeg = config;
+     if (
+       ffmpeg.accel === TranscodeHardwareAcceleration.Qsv &&
+       ffmpeg.accelDecode &&
+@@ -612,13 +621,15 @@ export class MediaService extends BaseService {
+       // QSVのhw復号はHDRの付随情報(上限輝度、Dolby Vision)を落とし、明るさが変わる→CPUで復号
+       ffmpeg = { ...ffmpeg, accelDecode: false };
+     }
++    const encodedVideo = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
++    const encodedVideoHdr = getAssetFile(asset.files, AssetFileType.EncodedVideoHdr, { isEdited: false });
+     const target = this.getTranscodeTarget(ffmpeg, videoStream, audioStream);
+     if (target === TranscodeTarget.None && !this.isRemuxRequired(ffmpeg, format)) {
+-      const encodedVideo = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
+-      if (encodedVideo) {
++      const files = [encodedVideo, encodedVideoHdr].filter((file) => file !== undefined);
++      if (files.length > 0) {
+         this.logger.log(`Transcoded video exists for asset ${asset.id}, but is no longer required. Deleting...`);
+-        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [encodedVideo.path] } });
+-        await this.assetRepository.deleteFiles([encodedVideo]);
++        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: files.map(({ path }) => path) } });
++        await this.assetRepository.deleteFiles(files);
+       } else {
+         this.logger.verbose(`Asset ${asset.id} does not require transcoding based on current policy, skipping`);
+       }
+@@ -626,12 +637,92 @@ export class MediaService extends BaseService {
+       return JobStatus.Skipped;
+     }
+ 
+-    const command = BaseConfig.create(ffmpeg, this.videoInterfaces).getCommand(target, videoStream, audioStream);
++    if (!hdrOnly || !encodedVideo) {
++      const isEncoded = await this.transcodeVideo(asset.id, input, output, ffmpeg, (ffmpeg) =>
++        BaseConfig.create(ffmpeg, this.videoInterfaces).getCommand(target, videoStream, audioStream),
++      );
++      if (!isEncoded) {
++        return JobStatus.Failed;
++      }
++
++      this.logger.log(`Successfully encoded ${asset.id}`);
++
++      await this.assetRepository.upsertFile({
++        assetId: asset.id,
++        type: AssetFileType.EncodedVideo,
++        path: output,
++        isEdited: false,
++      });
++    }
++
++    await this.encodeHdrVideo(asset, config, target, videoStream, audioStream, encodedVideoHdr);
++
++    return JobStatus.Success;
++  }
++
++  // HDR版(10bit AV1、元のHLG/PQのまま)。失敗してもSDR版は残し、ジョブは成功のまま
++  private async encodeHdrVideo(
++    asset: ThumbnailPathEntity & { originalPath: string },
++    ffmpeg: ConfigFFmpegDto,
++    target: TranscodeTarget,
++    videoStream: VideoStreamInfo,
++    audioStream: AudioStreamInfo | undefined,
++    existing: AssetFile | undefined,
++  ) {
++    const isWanted =
++      ffmpeg.hdrVideo.enabled &&
++      hasHdrBaseLayer(videoStream) &&
++      HDR_VIDEO_ACCELS.has(ffmpeg.accel) &&
++      ffmpeg.targetVideoCodec === VideoCodec.Av1;
++    if (!isWanted) {
++      if (existing) {
++        this.logger.log(`HDR version exists for asset ${asset.id}, but is no longer wanted. Deleting...`);
++        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [existing.path] } });
++        await this.assetRepository.deleteFiles([existing]);
++      }
++      return;
++    }
++
++    const output = StorageCore.getEncodedVideoHdrPath(asset);
++    // 動画は必ず変換し、音声はSDR版と同じ扱い
++    const hdrTarget = [TranscodeTarget.All, TranscodeTarget.Audio].includes(target)
++      ? TranscodeTarget.All
++      : TranscodeTarget.Video;
++    try {
++      const isEncoded = await this.transcodeVideo(asset.id, asset.originalPath, output, ffmpeg, (ffmpeg) =>
++        BaseConfig.createHdr(ffmpeg, this.videoInterfaces).getCommand(hdrTarget, videoStream, audioStream),
++      );
++      if (!isEncoded) {
++        return;
++      }
++    } catch (error: any) {
++      this.logger.error(`Failed to encode the HDR version of ${asset.id}: ${error.message}`);
++      return;
++    }
++
++    this.logger.log(`Successfully encoded the HDR version of ${asset.id}`);
++    await this.assetRepository.upsertFile({
++      assetId: asset.id,
++      type: AssetFileType.EncodedVideoHdr,
++      path: output,
++      isEdited: false,
++    });
++  }
++
++  // 失敗したらCPU復号、次にハードウェア無しで変換し直す。ハードウェア無しで失敗=false
++  private async transcodeVideo(
++    id: string,
++    input: string,
++    output: string,
++    ffmpeg: ConfigFFmpegDto,
++    getCommand: (ffmpeg: ConfigFFmpegDto) => TranscodeCommand,
++  ): Promise<boolean> {
++    const command = getCommand(ffmpeg);
+     if (ffmpeg.accel === TranscodeHardwareAcceleration.Disabled) {
+-      this.logger.log(`Transcoding video ${asset.id} without hardware acceleration`);
++      this.logger.log(`Transcoding video ${id} without hardware acceleration`);
+     } else {
+       this.logger.log(
+-        `Transcoding video ${asset.id} with ${ffmpeg.accel.toUpperCase()}-accelerated encoding and${ffmpeg.accelDecode ? '' : ' software'} decoding`,
++        `Transcoding video ${id} with ${ffmpeg.accel.toUpperCase()}-accelerated encoding and${ffmpeg.accelDecode ? '' : ' software'} decoding`,
+       );
+     }
+ 
+@@ -640,7 +731,7 @@ export class MediaService extends BaseService {
+     } catch (error: any) {
+       this.logger.error(`Error occurred during transcoding: ${error.message}`);
+       if (ffmpeg.accel === TranscodeHardwareAcceleration.Disabled) {
+-        return JobStatus.Failed;
++        return false;
+       }
+ 
+       let isPartialFallbackSuccess = false;
+@@ -648,8 +739,7 @@ export class MediaService extends BaseService {
+         try {
+           this.logger.error(`Retrying with ${ffmpeg.accel.toUpperCase()}-accelerated encoding and software decoding`);
+           ffmpeg = { ...ffmpeg, accelDecode: false };
+-          const command = BaseConfig.create(ffmpeg, this.videoInterfaces).getCommand(target, videoStream, audioStream);
+-          await this.mediaRepository.transcode(input, output, command);
++          await this.mediaRepository.transcode(input, output, getCommand(ffmpeg));
+           isPartialFallbackSuccess = true;
+         } catch (error: any) {
+           this.logger.error(`Error occurred during transcoding: ${error.message}`);
+@@ -659,21 +749,11 @@ export class MediaService extends BaseService {
+       if (!isPartialFallbackSuccess) {
+         this.logger.error(`Retrying with ${ffmpeg.accel.toUpperCase()} acceleration disabled`);
+         ffmpeg = { ...ffmpeg, accel: TranscodeHardwareAcceleration.Disabled };
+-        const command = BaseConfig.create(ffmpeg, this.videoInterfaces).getCommand(target, videoStream, audioStream);
+-        await this.mediaRepository.transcode(input, output, command);
++        await this.mediaRepository.transcode(input, output, getCommand(ffmpeg));
+       }
+     }
+ 
+-    this.logger.log(`Successfully encoded ${asset.id}`);
+-
+-    await this.assetRepository.upsertFile({
+-      assetId: asset.id,
+-      type: AssetFileType.EncodedVideo,
+-      path: output,
+-      isEdited: false,
+-    });
+-
+-    return JobStatus.Success;
++    return true;
+   }
+ 
+   private getTranscodeTarget(
+diff --git a/server/src/services/system-config.service.spec.ts b/server/src/services/system-config.service.spec.ts
+index 23c7d7c..2bb5ccb 100644
+--- a/server/src/services/system-config.service.spec.ts
++++ b/server/src/services/system-config.service.spec.ts
+@@ -81,6 +81,10 @@ const updatedConfig = Object.freeze<SystemConfig>({
+       videoCodecs: [VideoCodec.H264, VideoCodec.Hevc],
+       resolutions: [HlsVideoResolution.p480, HlsVideoResolution.p720, HlsVideoResolution.p1080],
+     },
++    hdrVideo: {
++      enabled: false,
++      clients: [],
++    },
+   },
+   integrityChecks: {
+     untrackedFiles: {
+diff --git a/server/src/types.ts b/server/src/types.ts
+index d6310dc..bd92bce 100644
+--- a/server/src/types.ts
++++ b/server/src/types.ts
+@@ -232,6 +232,11 @@ export interface IEntityJob extends IBaseJob {
+   notify?: boolean;
+ }
+ 
++export interface IEncodeVideoJob extends IEntityJob {
++  /** 変換済みならHDR版だけ作る */
++  hdrOnly?: boolean;
++}
++
+ export interface IAssetDeleteJob extends IEntityJob {
+   deleteOnDisk: boolean;
+ }
+@@ -348,7 +353,7 @@ export type JobItem =
+ 
+   // Transcoding
+   | { name: JobName.AssetEncodeVideoQueueAll; data: IBaseJob }
+-  | { name: JobName.AssetEncodeVideo; data: IEntityJob }
++  | { name: JobName.AssetEncodeVideo; data: IEncodeVideoJob }
+ 
+   // Thumbnails
+   | { name: JobName.AssetGenerateThumbnailsQueueAll; data: IBaseJob }
+diff --git a/server/src/utils/asset.util.ts b/server/src/utils/asset.util.ts
+index 71306ab..2619e08 100644
+--- a/server/src/utils/asset.util.ts
++++ b/server/src/utils/asset.util.ts
+@@ -28,6 +28,7 @@ export const getAssetFiles = (files: AssetFile[]) => ({
+   editedThumbnailFile: getAssetFile(files, AssetFileType.Thumbnail, { isEdited: true }),
+ 
+   encodedVideoFile: getAssetFile(files, AssetFileType.EncodedVideo, { isEdited: false }),
++  encodedVideoHdrFile: getAssetFile(files, AssetFileType.EncodedVideoHdr, { isEdited: false }),
+ });
+ 
+ export const addAssets = async (
+diff --git a/server/src/utils/media.ts b/server/src/utils/media.ts
+index 4659c10..41dcf05 100644
+--- a/server/src/utils/media.ts
++++ b/server/src/utils/media.ts
+@@ -36,6 +36,18 @@ export const isHdrVideo = (videoStream: VideoStreamInfo): boolean =>
+   videoStream.colorTransfer === ColorTransfer.AribStdB67 ||
+   (videoStream.dvProfile !== null && videoStream.dvBlSignalCompatibilityId === DvSignalCompatibility.None);
+ 
++// HDR版(元の転送特性のまま10bit)を作れる=PQ、HLG(互換の基本層が無いDolby Visionは除く)
++export const hasHdrBaseLayer = (videoStream: VideoStreamInfo): boolean =>
++  (videoStream.colorTransfer === ColorTransfer.Smpte2084 || videoStream.colorTransfer === ColorTransfer.AribStdB67) &&
++  videoStream.dvBlSignalCompatibilityId !== DvSignalCompatibility.None;
++
++// HDR版を作れる経路(試験済み)。NVENC、RKMPPは対象外
++export const HDR_VIDEO_ACCELS = new Set([
++  TranscodeHardwareAcceleration.Disabled,
++  TranscodeHardwareAcceleration.Vaapi,
++  TranscodeHardwareAcceleration.Qsv,
++]);
++
+ export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.abs(videoStream.rotation) === 90;
+ 
+ // whether the video is portrait once its rotation is applied
+@@ -76,6 +88,8 @@ export const getCodecString = (codec: VideoCodec, width: number, height: number,
+ 
+ export class BaseConfig implements VideoCodecSWConfig {
+   readonly presets = ['veryslow', 'slower', 'slow', 'medium', 'fast', 'faster', 'veryfast', 'superfast', 'ultrafast'];
++  // HDR版: トーンマッピングせず10bit、元の転送特性(HLG/PQ)、BT.2020、limitedのまま
++  protected keepHdr = false;
+   protected constructor(
+     protected config: ConfigFFmpegDto,
+     // eslint-disable-next-line unicorn/no-object-as-default-parameter
+@@ -89,6 +103,12 @@ export class BaseConfig implements VideoCodecSWConfig {
+     return BaseConfig.getHWCodecConfig(config, interfaces, tune);
+   }
+ 
++  static createHdr(config: ConfigFFmpegDto, interfaces: VideoInterfaces) {
++    const handler = BaseConfig.create({ ...config, tonemap: ToneMapping.Disabled }, interfaces) as BaseConfig;
++    handler.keepHdr = true;
++    return handler;
++  }
++
+   private static getSWCodecConfig(config: ConfigFFmpegDto, tune?: VideoTuning): VideoCodecSWConfig {
+     switch (config.targetVideoCodec) {
+       case VideoCodec.H264: {
+@@ -262,6 +282,19 @@ export class BaseConfig implements VideoCodecSWConfig {
+     if (isHvc) {
+       options.push('-tag:v', 'hvc1');
+     }
++    if (this.keepHdr) {
++      const transfer = videoStream.colorTransfer === ColorTransfer.AribStdB67 ? 'arib-std-b67' : 'smpte2084';
++      options.push(
++        '-color_primaries',
++        'bt2020',
++        '-color_trc',
++        transfer,
++        '-colorspace',
++        'bt2020nc',
++        '-color_range',
++        'tv',
++      );
++    }
+ 
+     return options;
+   }
+@@ -279,13 +312,23 @@ export class BaseConfig implements VideoCodecSWConfig {
+     const tonemapOptions = this.getToneMapping(videoStream);
+     if (tonemapOptions.length > 0) {
+       options.push(...tonemapOptions);
+-    } else if (!videoStream.pixelFormat.endsWith('420p')) {
+-      options.push('format=yuv420p');
++    } else if (!this.isOutputPixelFormat(videoStream)) {
++      options.push(this.keepHdr ? 'format=yuv420p10le' : 'format=yuv420p');
+     }
+ 
+     return options;
+   }
+ 
++  // 変換後の画素形式のままか(SDR=8bit 4:2:0、HDR版=10bit 4:2:0)
++  isOutputPixelFormat(videoStream: VideoStreamInfo) {
++    return this.keepHdr ? videoStream.pixelFormat === 'yuv420p10le' : videoStream.pixelFormat.endsWith('420p');
++  }
++
++  // GPUの画素形式。HDR版=10bit
++  getHwPixelFormat() {
++    return this.keepHdr ? 'p010' : 'nv12';
++  }
++
+   getPresetOptions() {
+     return ['-preset', this.config.preset];
+   }
+@@ -852,9 +895,12 @@ export class QsvSwDecodeConfig extends BaseHWConfig {
+ 
+   getFilterOptions(videoStream: VideoStreamInfo) {
+     const options = this.getToneMapping(videoStream);
++    if (this.keepHdr) {
++      options.push('format=p010');
++    }
+     options.push('hwupload=extra_hw_frames=64');
+     if (this.shouldScale(videoStream)) {
+-      options.push(`scale_qsv=${this.getScaling(videoStream)}:mode=hq:format=nv12`);
++      options.push(`scale_qsv=${this.getScaling(videoStream)}:mode=hq:format=${this.getHwPixelFormat()}`);
+     }
+     return options;
+   }
+@@ -943,8 +989,8 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
+   getFilterOptions(videoStream: VideoStreamInfo) {
+     const options = [];
+     const tonemapOptions = this.getToneMapping(videoStream);
+-    if (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p')) {
+-      options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq:format=nv12`);
++    if (tonemapOptions.length === 0 && !this.isOutputPixelFormat(videoStream)) {
++      options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq:format=${this.getHwPixelFormat()}`);
+     } else if (this.shouldScale(videoStream)) {
+       options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq`);
+     }
+@@ -988,9 +1034,12 @@ export class VaapiSwDecodeConfig extends BaseHWConfig {
+ 
+   getFilterOptions(videoStream: VideoStreamInfo) {
+     const options = this.getToneMapping(videoStream);
++    if (this.keepHdr) {
++      options.push('format=p010');
++    }
+     options.push('hwupload=extra_hw_frames=64');
+     if (this.shouldScale(videoStream)) {
+-      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:format=nv12`);
++      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:format=${this.getHwPixelFormat()}`);
+     }
+ 
+     return options;
+@@ -1069,8 +1118,8 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
+   getFilterOptions(videoStream: VideoStreamInfo) {
+     const options = [];
+     const tonemapOptions = this.getToneMapping(videoStream);
+-    if (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p')) {
+-      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:format=nv12`);
++    if (tonemapOptions.length === 0 && !this.isOutputPixelFormat(videoStream)) {
++      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:format=${this.getHwPixelFormat()}`);
+     } else if (this.shouldScale(videoStream)) {
+       options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq`);
+     }
+diff --git a/server/src/utils/request.spec.ts b/server/src/utils/request.spec.ts
+index ad8c252..6de51af 100644
+--- a/server/src/utils/request.spec.ts
++++ b/server/src/utils/request.spec.ts
+@@ -1,4 +1,4 @@
+-import { getAppVersionFromUA } from 'src/utils/request.js';
++import { getAppVersionFromUA, getVideoClientKey, isVideoClientListed } from 'src/utils/request.js';
+ 
+ describe(getAppVersionFromUA.name, () => {
+   it('should get the app version for android', () => {
+@@ -27,3 +27,49 @@ describe(getAppVersionFromUA.name, () => {
+     });
+   });
+ });
++
++describe(getVideoClientKey.name, () => {
++  const chrome =
++    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
++
++  it('should name a web browser with an HDR screen', () => {
++    expect(getVideoClientKey({ userAgent: chrome, wantsHdr: true })).toEqual('web/windows/chrome');
++  });
++
++  it('should not name a web browser without an HDR screen', () => {
++    expect(getVideoClientKey({ userAgent: chrome, wantsHdr: false })).toBeNull();
++  });
++
++  it('should prefer the browser recorded at login', () => {
++    const coreMedia = 'AppleCoreMedia/1.0.0.23B85 (iPhone; U; CPU OS 26_1 like Mac OS X; ja_jp)';
++    const session = { deviceOS: 'iOS', deviceType: 'Mobile Safari', appVersion: null };
++    expect(getVideoClientKey({ userAgent: coreMedia, wantsHdr: true }, session)).toEqual('web/ios/mobile safari');
++  });
++
++  it('should name the app with the model recorded at login', () => {
++    const session = { deviceOS: 'iOS', deviceType: 'iPhone18,3', appVersion: '3.2.1' };
++    expect(getVideoClientKey({ userAgent: 'immich-ios/3.2.1', wantsHdr: false }, session)).toEqual(
++      'app/ios/iphone18,3',
++    );
++  });
++
++  it('should name the app from the user agent without a session model', () => {
++    const session = { deviceOS: '', deviceType: '', appVersion: '3.4.2' };
++    expect(getVideoClientKey({ userAgent: 'immich-android/3.4.2', wantsHdr: false }, session)).toEqual(
++      'app/android/unknown',
++    );
++  });
++});
++
++describe(isVideoClientListed.name, () => {
++  it('should match a name exactly, ignoring case and spaces', () => {
++    expect(isVideoClientListed('web/windows/chrome', [' Web/Windows/Chrome '])).toBe(true);
++    expect(isVideoClientListed('web/windows/chrome', ['web/windows/edge'])).toBe(false);
++  });
++
++  it('should treat * as any text and other characters literally', () => {
++    expect(isVideoClientListed('app/ios/iphone18,3', ['app/ios/*'])).toBe(true);
++    expect(isVideoClientListed('app/ios/iphone18,3', ['app/ios/iphone1.,3'])).toBe(false);
++    expect(isVideoClientListed('web/ios/mobile safari', [])).toBe(false);
++  });
++});
+diff --git a/server/src/utils/request.ts b/server/src/utils/request.ts
+index 4cd8dec..b0e15f0 100644
+--- a/server/src/utils/request.ts
++++ b/server/src/utils/request.ts
+@@ -13,6 +13,46 @@ export const getAppVersionFromUA = (ua: string) =>
+   ua.match(/^Immich_(?:Android|iOS|Unknown)_(?<appVersion>.+)$/)?.groups?.appVersion ??
+   null;
+ 
++export type VideoClient = {
++  userAgent?: string;
++  deviceModel?: string;
++  /** Webの画面がHDR(dynamic-range: high) */
++  wantsHdr: boolean;
++};
++
++export type SessionDevice = { deviceOS: string; deviceType: string; appVersion: string | null };
++
++// HDR版の合格表と照らす名前(小文字)。アプリ=app/<os>/<機種>、Web=web/<os>/<ブラウザー>。
++// セッションのログイン時の記録を優先(iOSのSafariの動画はAppleCoreMediaのUAで来る)。WebでHDRの画面でない=null
++export const getVideoClientKey = (client: VideoClient, session?: SessionDevice): string | null => {
++  const userAgent = client.userAgent ?? '';
++  const parsed = UAParser(userAgent);
++  const appOs = /^immich-(android|ios)\//i.exec(userAgent)?.[1] ?? /^Immich_(Android|iOS)_/.exec(userAgent)?.[1];
++  if (session?.appVersion || appOs) {
++    const os = appOs || session?.deviceOS || parsed.os.name || 'unknown';
++    const model = session?.deviceType || client.deviceModel || 'unknown';
++    return `app/${os}/${model}`.toLowerCase();
++  }
++  if (!client.wantsHdr) {
++    return null;
++  }
++  const os = session?.deviceOS || parsed.os.name || 'unknown';
++  const browser = session?.deviceType || parsed.browser.name || 'unknown';
++  return `web/${os}/${browser}`.toLowerCase();
++};
++
++// 合格表の1行=名前そのもの、*=任意の文字列(例: app/ios/*)
++export const isVideoClientListed = (key: string, patterns: string[]) =>
++  patterns.some((pattern) => {
++    const source = pattern
++      .trim()
++      .toLowerCase()
++      .split('*')
++      .map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`))
++      .join('.*');
++    return new RegExp(`^${source}$`).test(key);
++  });
++
+ export const getUserAgentDetails = (headers: IncomingHttpHeaders) => {
+   const userAgent = UAParser(headers['user-agent']);
+   const appVersion = getAppVersionFromUA(headers['user-agent'] ?? '');
+diff --git a/web/src/lib/utils.ts b/web/src/lib/utils.ts
+index febeaaf..4903729 100644
+--- a/web/src/lib/utils.ts
++++ b/web/src/lib/utils.ts
+@@ -240,7 +240,9 @@ export const getAssetMediaUrl = (options: AssetUrlOptions) => {
+ 
+ export const getAssetPlaybackUrl = (options: AssetUrlOptions) => {
+   const { id, cacheKey: c } = options;
+-  return createUrl(getAssetPlaybackPath(id), { ...authManager.params, c });
++  // HDRの画面なら知らせ、サーバーが合格表に載るブラウザーへHDR版を返す
++  const hdr = globalThis.matchMedia?.('(dynamic-range: high)').matches ? 1 : undefined;
++  return createUrl(getAssetPlaybackPath(id), { ...authManager.params, c, hdr });
+ };
+ 
+ export const getAssetHlsUrl = (id: string) => {
+diff --git a/web/src/routes/admin/system-settings/FFmpegSettings.svelte b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
+index 50a634e..5781898 100644
+--- a/web/src/routes/admin/system-settings/FFmpegSettings.svelte
++++ b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
+@@ -399,6 +399,39 @@
+           </div>
+         </SettingAccordion>
+ 
++        <SettingAccordion
++          key="hdr-video"
++          title={$t('admin.transcoding_hdr_video')}
++          subtitle={$t('admin.transcoding_hdr_video_description')}
++        >
++          <div class="ms-4 mt-4 flex flex-col gap-4">
++            <SettingSwitch
++              title={$t('admin.transcoding_hdr_video_enabled')}
++              subtitle={$t('admin.transcoding_hdr_video_enabled_description')}
++              bind:checked={configToEdit.ffmpeg.hdrVideo.enabled}
++              isEdited={configToEdit.ffmpeg.hdrVideo.enabled !== config.ffmpeg.hdrVideo.enabled}
++              {disabled}
++            />
++
++            <SettingInputField
++              inputType={SettingInputFieldType.TEXT}
++              label={$t('admin.transcoding_hdr_video_clients')}
++              description={$t('admin.transcoding_hdr_video_clients_description')}
++              placeholder="web/windows/chrome, app/ios/*"
++              disabled={disabled || !configToEdit.ffmpeg.hdrVideo.enabled}
++              bind:value={
++                () => configToEdit.ffmpeg.hdrVideo.clients.join(', '),
++                (value) =>
++                  (configToEdit.ffmpeg.hdrVideo.clients = (value ?? '')
++                    .split(',')
++                    .map((client) => client.trim())
++                    .filter(Boolean))
++              }
++              isEdited={!isEqual(configToEdit.ffmpeg.hdrVideo.clients, config.ffmpeg.hdrVideo.clients)}
++            />
++          </div>
++        </SettingAccordion>
++
+         <SettingAccordion
+           key="realtime-transcoding"
+           title={$t('admin.transcoding_realtime')}
+diff --git a/web/test/common/payloads.ts b/web/test/common/payloads.ts
+index 94d40d0..20620c6 100644
+--- a/web/test/common/payloads.ts
++++ b/web/test/common/payloads.ts
+@@ -171,6 +171,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
+     tonemap: ToneMapping.Hable,
+     accel: TranscodeHWAccel.Disabled,
+     accelDecode: true,
++    hdrVideo: { enabled: false, clients: [] },
+     realtime: { enabled: false, videoCodecs: [VideoCodec.H264, VideoCodec.Hevc], resolutions: [480, 720, 1080] },
+   },
+   integrityChecks: {

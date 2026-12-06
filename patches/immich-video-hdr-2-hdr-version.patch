@@ -561,6 +561,113 @@ index e53d20f..b80e45a 100644
      ];
  
      if (deleteOnDisk) {
+diff --git a/server/src/services/auth.service.spec.ts b/server/src/services/auth.service.spec.ts
+index b22f989..6aa9eb2 100644
+--- a/server/src/services/auth.service.spec.ts
++++ b/server/src/services/auth.service.spec.ts
+@@ -31,10 +31,29 @@ const dto = {
+   password: 'password',
+ };
+ 
++const appSession = (hoursAgo: number) => ({
++  id: 'session-app',
++  updatedAt: DateTime.now().minus({ hours: hoursAgo }).toJSDate(),
++  user: UserFactory.create(),
++  isPendingSyncReset: false,
++  pinExpiresAt: null,
++  appVersion: '3.4.2',
++  oauthSid: null,
++});
++
+ describe(AuthService.name, () => {
+   let sut: AuthService;
+   let mocks: ServiceMocks;
+ 
++  const authenticateWith = (headers: Record<string, string>) => {
++    mocks.session.update.mockResolvedValue(SessionFactory.create());
++    return sut.authenticate({
++      headers: { cookie: 'immich_access_token=auth_token', ...headers },
++      queryParams: {},
++      metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
++    });
++  };
++
+   beforeEach(() => {
+     ({ sut, mocks } = newTestService(AuthService));
+ 
+@@ -599,6 +618,46 @@ describe(AuthService.name, () => {
+ 
+       expect(mocks.session.update).toHaveBeenCalled();
+     });
++
++    it('should keep the device recorded at login when the app request has no device headers', async () => {
++      mocks.session.getByToken.mockResolvedValue(appSession(2));
++
++      await expect(authenticateWith({ 'user-agent': 'immich-ios/3.4.2' })).resolves.toBeDefined();
++
++      expect(mocks.session.update).toHaveBeenCalledWith('session-app', {
++        id: 'session-app',
++        updatedAt: expect.any(Date),
++        appVersion: '3.4.2',
++      });
++    });
++
++    it('should record the device model header', async () => {
++      mocks.session.getByToken.mockResolvedValue(appSession(2));
++
++      await expect(
++        authenticateWith({ 'user-agent': 'immich-android/3.4.2', devicemodel: 'V2454A' }),
++      ).resolves.toBeDefined();
++
++      expect(mocks.session.update).toHaveBeenCalledWith(
++        'session-app',
++        expect.objectContaining({ appVersion: '3.4.2', deviceOS: 'android', deviceType: 'V2454A' }),
++      );
++    });
++
++    it('should not let a media player request rewrite the app session', async () => {
++      const mediaPlayer = 'AppleCoreMedia/1.0.0.23A341 (iPhone; U; CPU OS 26_0 like Mac OS X; ja_jp)';
++
++      mocks.session.getByToken.mockResolvedValue(appSession(0));
++      await expect(authenticateWith({ 'user-agent': mediaPlayer })).resolves.toBeDefined();
++      expect(mocks.session.update).not.toHaveBeenCalled();
++
++      mocks.session.getByToken.mockResolvedValue(appSession(2));
++      await expect(authenticateWith({ 'user-agent': mediaPlayer })).resolves.toBeDefined();
++      expect(mocks.session.update).toHaveBeenCalledWith('session-app', {
++        id: 'session-app',
++        updatedAt: expect.any(Date),
++      });
++    });
+   });
+ 
+   describe('validate - api key', () => {
+diff --git a/server/src/services/auth.service.ts b/server/src/services/auth.service.ts
+index dc28583..c3a54fb 100644
+--- a/server/src/services/auth.service.ts
++++ b/server/src/services/auth.service.ts
+@@ -555,16 +555,17 @@ export class AuthService extends BaseService {
+     const session = await this.sessionRepository.getByToken(hashed);
+     if (session?.user) {
+       const { appVersion, deviceOS, deviceType } = getUserAgentDetails(headers);
++      // 機器の記録=HDR版の合格表の名前。アプリの機種名のヘッダーはログインの要求にだけ付く→空の値で消さない。
++      // アプリのセッションへのアプリ以外のUA(iOSの動画プレーヤー等)の要求=機器の記録と版を変えない
++      const isOtherClientOfApp = !!session.appVersion && !appVersion;
+       const now = DateTime.now();
+       const updatedAt = DateTime.fromJSDate(session.updatedAt);
+       const diff = now.diff(updatedAt, ['hours']);
+-      if (diff.hours > 1 || appVersion !== session.appVersion) {
++      if (diff.hours > 1 || (appVersion !== session.appVersion && !isOtherClientOfApp)) {
+         await this.sessionRepository.update(session.id, {
+           id: session.id,
+           updatedAt: new Date(),
+-          appVersion,
+-          deviceOS,
+-          deviceType,
++          ...(!isOtherClientOfApp && { appVersion, ...(deviceOS && { deviceOS }), ...(deviceType && { deviceType }) }),
+         });
+       }
+ 
 diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
 index 554776f..24dfe7b 100644
 --- a/server/src/services/media.service.spec.ts

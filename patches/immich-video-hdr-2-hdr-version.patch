@@ -562,7 +562,7 @@ index e53d20f..b80e45a 100644
  
      if (deleteOnDisk) {
 diff --git a/server/src/services/auth.service.spec.ts b/server/src/services/auth.service.spec.ts
-index b22f989..6aa9eb2 100644
+index b22f989..5ca86f4 100644
 --- a/server/src/services/auth.service.spec.ts
 +++ b/server/src/services/auth.service.spec.ts
 @@ -31,10 +31,29 @@ const dto = {
@@ -595,7 +595,7 @@ index b22f989..6aa9eb2 100644
    beforeEach(() => {
      ({ sut, mocks } = newTestService(AuthService));
  
-@@ -599,6 +618,46 @@ describe(AuthService.name, () => {
+@@ -599,6 +618,60 @@ describe(AuthService.name, () => {
  
        expect(mocks.session.update).toHaveBeenCalled();
      });
@@ -625,6 +625,20 @@ index b22f989..6aa9eb2 100644
 +      );
 +    });
 +
++    it('should take the device from the app request when the session was last updated by a media player', async () => {
++      mocks.session.getByToken.mockResolvedValue({ ...appSession(0), appVersion: null });
++
++      await expect(authenticateWith({ 'user-agent': 'immich-ios/3.4.2' })).resolves.toBeDefined();
++
++      expect(mocks.session.update).toHaveBeenCalledWith('session-app', {
++        id: 'session-app',
++        updatedAt: expect.any(Date),
++        appVersion: '3.4.2',
++        deviceOS: '',
++        deviceType: '',
++      });
++    });
++
 +    it('should not let a media player request rewrite the app session', async () => {
 +      const mediaPlayer = 'AppleCoreMedia/1.0.0.23A341 (iPhone; U; CPU OS 26_0 like Mac OS X; ja_jp)';
 +
@@ -643,16 +657,17 @@ index b22f989..6aa9eb2 100644
  
    describe('validate - api key', () => {
 diff --git a/server/src/services/auth.service.ts b/server/src/services/auth.service.ts
-index dc28583..c3a54fb 100644
+index dc28583..c53c656 100644
 --- a/server/src/services/auth.service.ts
 +++ b/server/src/services/auth.service.ts
-@@ -555,16 +555,17 @@ export class AuthService extends BaseService {
+@@ -555,16 +555,22 @@ export class AuthService extends BaseService {
      const session = await this.sessionRepository.getByToken(hashed);
      if (session?.user) {
        const { appVersion, deviceOS, deviceType } = getUserAgentDetails(headers);
-+      // 機器の記録=HDR版の合格表の名前。アプリの機種名のヘッダーはログインの要求にだけ付く→空の値で消さない。
++      // 機器の記録=HDR版の合格表の名前。アプリの機種名のヘッダーはログインの要求にだけ付く→アプリのセッションの記録を空の値で消さない。
 +      // アプリのセッションへのアプリ以外のUA(iOSの動画プレーヤー等)の要求=機器の記録と版を変えない
-+      const isOtherClientOfApp = !!session.appVersion && !appVersion;
++      const isAppSession = !!session.appVersion;
++      const isOtherClientOfApp = isAppSession && !appVersion;
        const now = DateTime.now();
        const updatedAt = DateTime.fromJSDate(session.updatedAt);
        const diff = now.diff(updatedAt, ['hours']);
@@ -664,7 +679,11 @@ index dc28583..c3a54fb 100644
 -          appVersion,
 -          deviceOS,
 -          deviceType,
-+          ...(!isOtherClientOfApp && { appVersion, ...(deviceOS && { deviceOS }), ...(deviceType && { deviceType }) }),
++          ...(!isOtherClientOfApp && {
++            appVersion,
++            ...((deviceOS || !isAppSession) && { deviceOS }),
++            ...((deviceType || !isAppSession) && { deviceType }),
++          }),
          });
        }
  

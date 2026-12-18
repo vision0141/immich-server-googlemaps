@@ -1,9 +1,9 @@
 diff --git a/web/src/lib/components/shared-components/map/Map.svelte b/web/src/lib/components/shared-components/map/Map.svelte
-index 1dbd8aa..503c1c0 100644
+index 58824c4..e742ead 100644
 --- a/web/src/lib/components/shared-components/map/Map.svelte
 +++ b/web/src/lib/components/shared-components/map/Map.svelte
-@@ -16,6 +16,13 @@
-   import { getPublicConfigQuery } from '#lib/queries/config-public.query.ts';
+@@ -18,6 +18,13 @@
+   import { QueryKeys } from '#lib/queries/query-keys.ts';
    import { mapSettings } from '#lib/stores/preferences.store.ts';
    import { getAssetMediaUrl, handlePromiseError } from '#lib/utils.ts';
 +  import {
@@ -13,12 +13,12 @@ index 1dbd8aa..503c1c0 100644
 +    releaseGoogleBasemap,
 +    type GoogleBasemap,
 +  } from '#lib/utils/google-basemap.ts';
-   import { getMapMarkers, type MapMarkerResponseDto } from '@immich/sdk';
+   import type { MapMarkerResponseDto } from '@immich/sdk';
    import { Alert, Container, Icon, Text, Theme, modalManager, themeManager } from '@immich/ui';
    import { mdiCog, mdiImageMultiple, mdiMap, mdiMapMarker } from '@mdi/js';
-@@ -114,8 +121,34 @@
+@@ -115,8 +122,34 @@
+   let map: Map | undefined = $state();
    let marker: Marker | null = null;
-   let abortController: AbortController;
  
 +  // 背景をGoogleの地図にするか。決まるまでスタイルを読まない(MapTilerが一瞬出て数えられないように)。
 +  // Googleの間はMapLibreを空のスタイルにして写真の印だけを描き、下に敷いたGoogleの地図をMapLibreの位置と拡大に合わせる
@@ -51,10 +51,10 @@ index 1dbd8aa..503c1c0 100644
  
    export function addClipMapMarker(lng: number, lat: number) {
      if (!map) {
-@@ -300,32 +333,126 @@
+@@ -295,32 +328,126 @@
  
    onDestroy(() => {
-     abortController?.abort();
+     void queryClient.cancelQueries({ queryKey: QueryKeys.mapMarkers() });
 +    destroyed = true;
 +    stopGoogle();
 +  });
@@ -199,7 +199,7 @@ index 1dbd8aa..503c1c0 100644
      });
    });
  
-@@ -388,8 +515,9 @@
+@@ -383,8 +510,9 @@
        event.setMaxZoom(18);
        event.on('click', handleMapClick);
        event.on('moveend', handleMoveEnd);
@@ -211,7 +211,7 @@ index 1dbd8aa..503c1c0 100644
        }
      }}
      bind:map
-@@ -410,7 +538,9 @@
+@@ -405,7 +533,9 @@
              </Control>
            {/if}
            <ScaleControl />
@@ -222,7 +222,7 @@ index 1dbd8aa..503c1c0 100644
          {/if}
        {/if}
  
-@@ -497,3 +627,16 @@
+@@ -492,3 +622,16 @@
      </Container>
    {/snippet}
  </svelte:boundary>

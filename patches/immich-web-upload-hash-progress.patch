@@ -54,7 +54,7 @@ index c80b75a..af88bc7 100644
      });
    };
 diff --git a/web/src/lib/utils/file-uploader.ts b/web/src/lib/utils/file-uploader.ts
-index 8f29ffb..9c437b1 100644
+index af9a1aa..e738339 100644
 --- a/web/src/lib/utils/file-uploader.ts
 +++ b/web/src/lib/utils/file-uploader.ts
 @@ -22,6 +22,8 @@ import { get } from 'svelte/store';
@@ -103,20 +103,16 @@ index 8f29ffb..9c437b1 100644
  
      worker.addEventListener('error', (event) => {
        worker.terminate();
-@@ -180,7 +190,11 @@ async function fileUploader({
+@@ -180,7 +190,7 @@ async function fileUploader({
        uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_hashing') });
        await tick();
-       try {
--        const checksum = await hashFile(assetFile);
-+        const checksum = await hashExecutionQueue.addTask(() =>
-+          hashFile(assetFile, (hashedBytes) =>
-+            uploadAssetsStore.updateProgress(deviceAssetId, hashedBytes, assetFile.size),
-+          ),
-+        );
- 
-         const {
-           results: [checkUploadResult],
-@@ -200,7 +214,14 @@ async function fileUploader({
+       const onError = (error: unknown) => console.error(`Error calculating sha1 file=${assetFile.name})`, error);
+-      const checksum = await hashFile(assetFile).catch(onError);
++      const checksum = await hashExecutionQueue.addTask(() => hashFile(assetFile, (hashedBytes) => uploadAssetsStore.updateProgress(deviceAssetId, hashedBytes, assetFile.size))).catch(onError);
+       const response = checksum
+         ? await executeMutation(
+             checkBulkUploadMutation,
+@@ -201,7 +211,14 @@ async function fileUploader({
      if (!responseData) {
        const queryParams = asQueryString(authManager.params);
  
@@ -133,10 +129,10 @@ index 8f29ffb..9c437b1 100644
          url: getBaseUrl() + '/assets' + (queryParams ? `?${queryParams}` : ''),
          data: formData,
 diff --git a/web/src/lib/workers/hash-file.spec.ts b/web/src/lib/workers/hash-file.spec.ts
-index f56f56f..f9b1125 100644
+index 7b1ba66..8d7e9e5 100644
 --- a/web/src/lib/workers/hash-file.spec.ts
 +++ b/web/src/lib/workers/hash-file.spec.ts
-@@ -39,6 +39,48 @@ describe('hashFile', () => {
+@@ -44,6 +44,48 @@ describe('hashFile', () => {
      await expect(hashFile(file)).resolves.toBe(knownSha1Hex);
    });
  
@@ -183,13 +179,13 @@ index f56f56f..f9b1125 100644
 +  });
 +
    it('uses the WASM path when available and matches the JS output', async () => {
-     const { hashFile } = await import('./hash-file');
      const file = new File([content], 'a.txt');
+     await expect(hashFile(file)).resolves.toBe(knownSha1Hex);
 diff --git a/web/src/lib/workers/hash-file.ts b/web/src/lib/workers/hash-file.ts
-index d315cf9..9b94ad3 100644
+index 4b66b76..39ecc77 100644
 --- a/web/src/lib/workers/hash-file.ts
 +++ b/web/src/lib/workers/hash-file.ts
-@@ -2,48 +2,67 @@ import { sha1 } from '@noble/hashes/legacy.js';
+@@ -2,47 +2,66 @@ import { sha1 } from '@noble/hashes/legacy.js';
  import { bytesToHex } from '@noble/hashes/utils.js';
  import { createSHA1 } from 'hash-wasm';
  
@@ -271,7 +267,6 @@ index d315cf9..9b94ad3 100644
    }
  }
  
- // eslint-disable-next-line unicorn/no-top-level-side-effects
  addEventListener('message', (event: MessageEvent<File>) => {
 -  void hashFile(event.data)
 +  void hashFile(event.data, (hashedBytes) => postMessage({ hashedBytes }))

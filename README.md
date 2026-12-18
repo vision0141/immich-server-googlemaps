@@ -41,12 +41,12 @@ workflow は次の tag を push します。
 
 例:
 
-- `ghcr.io/vision0141/immich-server-googlemaps:v3.0.1-googlemaps`
-- `ghcr.io/vision0141/immich-server-googlemaps:v3-googlemaps`
+- `ghcr.io/vision0141/immich-server-googlemaps:v4.0.0-googlemaps`
+- `ghcr.io/vision0141/immich-server-googlemaps:v4-googlemaps`
 
 Watchtower 用の推奨:
 
-- 自動追従したい場合は `v3-googlemaps`
+- 自動追従したい場合は `v4-googlemaps`
 - 手動で更新管理したい場合は `vX.Y.Z-googlemaps`
 
 ### patch 内容
@@ -116,7 +116,7 @@ Immich の compose では `immich-server` の image だけ差し替えます。
 ```yaml
 services:
   immich-server:
-    image: ghcr.io/vision0141/immich-server-googlemaps:v3-googlemaps
+    image: ghcr.io/vision0141/immich-server-googlemaps:v4-googlemaps
 ```
 
 `immich-machine-learning` や database 関連の container はそのままで構いません。
@@ -165,12 +165,12 @@ The workflow publishes these tags:
 
 Examples:
 
-- `ghcr.io/vision0141/immich-server-googlemaps:v3.0.1-googlemaps`
-- `ghcr.io/vision0141/immich-server-googlemaps:v3-googlemaps`
+- `ghcr.io/vision0141/immich-server-googlemaps:v4.0.0-googlemaps`
+- `ghcr.io/vision0141/immich-server-googlemaps:v4-googlemaps`
 
 Recommended for Watchtower:
 
-- use `v3-googlemaps` for automatic major-version tracking
+- use `v4-googlemaps` for automatic major-version tracking
 - pin to `vX.Y.Z-googlemaps` if you want manual upgrades
 
 ### What is patched
@@ -237,7 +237,7 @@ Replace only the server image in your Immich compose file:
 ```yaml
 services:
   immich-server:
-    image: ghcr.io/vision0141/immich-server-googlemaps:v3-googlemaps
+    image: ghcr.io/vision0141/immich-server-googlemaps:v4-googlemaps
 ```
 
 Leave `immich-machine-learning` and the database containers unchanged.
@@ -250,3 +250,7 @@ Leave `immich-machine-learning` and the database containers unchanged.
 ### v3.2.0 互換性
 
 v3.2.0 で設定 DTO が `config.dto.ts` の `AdminConfig` schema に統合されたため、Original preview の入力検証パッチを移植しました。preview のみ 0 を許可し、thumbnail の正数制約は維持します。設定 schema の回帰テストもパッチに含めています。
+
+### v4.0.0 互換性
+
+地図とアップロードはv4のクエリ管理に合わせる。プレビューのOriginalは画像と動画の両方で縮小指定を省く。動画の最初のフレームは公式の16ビット処理に任せ、WebPの長辺制限はネイティブ側で保存直前に適用する。QSVとVAAPIのソフトウェア復号はSDR出力にNV12、HDR保持にP010を使う。

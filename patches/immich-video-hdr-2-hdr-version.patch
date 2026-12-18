@@ -1,8 +1,8 @@
 diff --git a/i18n/en.json b/i18n/en.json
-index 5025bc8..9bec01a 100644
+index 193bad9..c1c314e 100644
 --- a/i18n/en.json
 +++ b/i18n/en.json
-@@ -437,6 +437,12 @@
+@@ -455,6 +455,12 @@
      "transcoding_hardware_acceleration_description": "Experimental: faster transcoding but may reduce quality at same bitrate",
      "transcoding_hardware_decoding": "Hardware decoding",
      "transcoding_hardware_decoding_setting_description": "Enables end-to-end acceleration instead of only accelerating encoding. May not work on all videos.",
@@ -16,10 +16,10 @@ index 5025bc8..9bec01a 100644
      "transcoding_max_b_frames_description": "Higher values improve compression efficiency, but slow down encoding. May not be compatible with hardware acceleration on older devices. 0 disables B-frames, while -1 sets this value automatically.",
      "transcoding_max_bitrate": "Maximum bitrate",
 diff --git a/i18n/ja.json b/i18n/ja.json
-index 584af57..166956f 100644
+index 32dd5cb..1eb08cb 100644
 --- a/i18n/ja.json
 +++ b/i18n/ja.json
-@@ -431,6 +431,12 @@
+@@ -429,6 +429,12 @@
      "transcoding_hardware_acceleration_description": "より高速ですが、同じビットレートではより低品質になります（実験的）",
      "transcoding_hardware_decoding": "ハードウェアデコード",
      "transcoding_hardware_decoding_setting_description": "エンコードだけでなく、エンドツーエンドのアクセラレーションを有効にします。すべての動画で動作するとは限りません。",
@@ -33,10 +33,10 @@ index 584af57..166956f 100644
      "transcoding_max_b_frames_description": "値を高くすると圧縮効率が向上しますが、エンコード速度が遅くなります。古いデバイスのハードウェアアクセラレーションでは対応していない場合があります。\"0\" はBフレームを無効にし、\"-1\" はこの値を自動的に設定します。",
      "transcoding_max_bitrate": "最大ビットレート",
 diff --git a/open-api/immich-openapi-specs.json b/open-api/immich-openapi-specs.json
-index 7bf9643..8d2141f 100644
+index e9e6a68..8f3ec54 100644
 --- a/open-api/immich-openapi-specs.json
 +++ b/open-api/immich-openapi-specs.json
-@@ -19136,6 +19136,9 @@
+@@ -20415,6 +20415,9 @@
              "minimum": 0,
              "type": "integer"
            },
@@ -46,7 +46,7 @@ index 7bf9643..8d2141f 100644
            "maxBitrate": {
              "description": "Max bitrate",
              "type": "string"
-@@ -19198,6 +19201,7 @@
+@@ -20477,6 +20480,7 @@
            "cqMode",
            "crf",
            "gopSize",
@@ -54,7 +54,7 @@ index 7bf9643..8d2141f 100644
            "maxBitrate",
            "preferredHwDevice",
            "preset",
-@@ -19214,6 +19218,27 @@
+@@ -20493,6 +20497,27 @@
          ],
          "type": "object"
        },
@@ -82,7 +82,7 @@ index 7bf9643..8d2141f 100644
        "AdminConfigFFmpegRealtimeDto": {
          "properties": {
            "enabled": {
-@@ -21161,7 +21186,8 @@
+@@ -22688,7 +22713,8 @@
            "preview",
            "thumbnail",
            "sidecar",
@@ -93,10 +93,10 @@ index 7bf9643..8d2141f 100644
          "type": "string"
        },
 diff --git a/packages/sdk/src/fetch-client.ts b/packages/sdk/src/fetch-client.ts
-index 7f788bb..c4a7748 100644
+index 934b220..e6b3922 100644
 --- a/packages/sdk/src/fetch-client.ts
 +++ b/packages/sdk/src/fetch-client.ts
-@@ -75,6 +75,12 @@ export type AdminConfigFFmpegRealtimeDto = {
+@@ -73,6 +73,12 @@ export type AdminConfigFFmpegRealtimeDto = {
      /** Video codecs to use for real-time HLS transcoding */
      videoCodecs: VideoCodec[];
  };
@@ -109,7 +109,7 @@ index 7f788bb..c4a7748 100644
  export type AdminConfigFFmpegDto = {
      accel: TranscodeHWAccel;
      /** Accelerated decode */
-@@ -92,6 +98,7 @@ export type AdminConfigFFmpegDto = {
+@@ -90,6 +96,7 @@ export type AdminConfigFFmpegDto = {
      crf: number;
      /** GOP size */
      gopSize: number;
@@ -117,7 +117,7 @@ index 7f788bb..c4a7748 100644
      /** Max bitrate */
      maxBitrate: string;
      /** Preferred hardware device */
-@@ -8501,7 +8508,8 @@ export enum AssetFileType {
+@@ -8951,7 +8958,8 @@ export enum AssetFileType {
      Preview = "preview",
      Thumbnail = "thumbnail",
      Sidecar = "sidecar",
@@ -128,10 +128,10 @@ index 7f788bb..c4a7748 100644
  export enum AssetMediaStatus {
      Created = "created",
 diff --git a/server/src/controllers/asset-media.controller.ts b/server/src/controllers/asset-media.controller.ts
-index 1646c86..537ee62 100644
+index fbc16b8..06f8221 100644
 --- a/server/src/controllers/asset-media.controller.ts
 +++ b/server/src/controllers/asset-media.controller.ts
-@@ -171,10 +171,18 @@ export class AssetMediaController {
+@@ -164,10 +164,18 @@ export class AssetMediaController {
    async playAssetVideo(
      @Auth() auth: AuthDto,
      @Param() { id }: UUIDParamDto,
@@ -152,7 +152,7 @@ index 1646c86..537ee62 100644
  
    @Post('bulk-upload-check')
 diff --git a/server/src/cores/storage.core.ts b/server/src/cores/storage.core.ts
-index 405e564..b64b83f 100644
+index 98cf813..d2d9987 100644
 --- a/server/src/cores/storage.core.ts
 +++ b/server/src/cores/storage.core.ts
 @@ -133,6 +133,10 @@ export class StorageCore {
@@ -198,10 +198,10 @@ index 405e564..b64b83f 100644
        case AssetFileType.Preview:
        case AssetFileType.Sidecar:
 diff --git a/server/src/dtos/config.dto.ts b/server/src/dtos/config.dto.ts
-index 69b1ecc..1554274 100644
+index 251aa90..6a3b355 100644
 --- a/server/src/dtos/config.dto.ts
 +++ b/server/src/dtos/config.dto.ts
-@@ -143,6 +143,14 @@ const AdminConfigFFmpegSchema = z
+@@ -146,6 +146,14 @@ const AdminConfigFFmpegSchema = z
            .meta({ visibility: User }),
        })
        .meta({ id: 'AdminConfigFFmpegRealtimeDto' }),
@@ -216,7 +216,7 @@ index 69b1ecc..1554274 100644
    })
    .meta({ id: 'AdminConfigFFmpegDto' });
  
-@@ -630,6 +638,10 @@ export const defaults = Object.freeze<SystemConfig>({
+@@ -741,6 +749,10 @@ export const defaults = Object.freeze<SystemConfig>({
        videoCodecs: [VideoCodec.H264, VideoCodec.Hevc],
        resolutions: [HlsVideoResolution.p480, HlsVideoResolution.p720, HlsVideoResolution.p1080],
      },
@@ -228,10 +228,10 @@ index 69b1ecc..1554274 100644
    integrityChecks: {
      missingFiles: {
 diff --git a/server/src/enum.ts b/server/src/enum.ts
-index f0ac6d3..6a67a79 100644
+index 17f617e..22c135f 100644
 --- a/server/src/enum.ts
 +++ b/server/src/enum.ts
-@@ -65,6 +65,8 @@ export enum AssetFileType {
+@@ -68,6 +68,8 @@ export enum AssetFileType {
    Thumbnail = 'thumbnail',
    Sidecar = 'sidecar',
    EncodedVideo = 'encoded_video',
@@ -241,7 +241,7 @@ index f0ac6d3..6a67a79 100644
  
  export const AssetFileTypeSchema = z.enum(AssetFileType).describe('Type of file').meta({ id: 'AssetFileType' });
 diff --git a/server/src/repositories/asset-job.repository.ts b/server/src/repositories/asset-job.repository.ts
-index 5308319..bd1f10f 100644
+index dc79bc4..6085586 100644
 --- a/server/src/repositories/asset-job.repository.ts
 +++ b/server/src/repositories/asset-job.repository.ts
 @@ -4,7 +4,7 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
@@ -252,8 +252,8 @@ index 5308319..bd1f10f 100644
 +import { AssetFileType, AssetStatus, AssetType, AssetVisibility, ColorTransfer } from 'src/enum.js';
  import { DB } from 'src/schema/index.js';
  import {
-   anyUuid,
-@@ -92,7 +92,11 @@ export class AssetJobRepository {
+   asUuid,
+@@ -91,7 +91,11 @@ export class AssetJobRepository {
                conditions.push(
                  and([
                    not(exists(file(AssetFileType.FullSize))),
@@ -266,7 +266,7 @@ index 5308319..bd1f10f 100644
                  ]),
                );
              }
-@@ -323,22 +327,58 @@ export class AssetJobRepository {
+@@ -307,22 +311,58 @@ export class AssetJobRepository {
    }
  
    @GenerateSql({ params: [], stream: true })
@@ -335,10 +335,10 @@ index 5308319..bd1f10f 100644
        )
        .where('asset.deletedAt', 'is', null)
 diff --git a/server/src/repositories/asset.repository.ts b/server/src/repositories/asset.repository.ts
-index 6bf649b..be1fb3e 100644
+index 18b9838..938bc72 100644
 --- a/server/src/repositories/asset.repository.ts
 +++ b/server/src/repositories/asset.repository.ts
-@@ -1208,6 +1208,7 @@ export class AssetRepository {
+@@ -1198,6 +1198,7 @@ export class AssetRepository {
        .selectFrom('asset')
        .select(['asset.originalPath'])
        .select((eb) => withFilePath(eb, AssetFileType.EncodedVideo).as('encodedVideoPath'))
@@ -347,7 +347,7 @@ index 6bf649b..be1fb3e 100644
        .where('asset.type', '=', AssetType.Video)
        .executeTakeFirst();
 diff --git a/server/src/repositories/integrity.repository.ts b/server/src/repositories/integrity.repository.ts
-index 6d026f7..e08d112 100644
+index bc483f7..00822bc 100644
 --- a/server/src/repositories/integrity.repository.ts
 +++ b/server/src/repositories/integrity.repository.ts
 @@ -73,7 +73,9 @@ export class IntegrityRepository {
@@ -362,7 +362,7 @@ index 6d026f7..e08d112 100644
        .select(['asset.originalPath', 'asset_file.path as encodedVideoPath'])
        .where((eb) => eb.or([eb('originalPath', 'in', paths), eb('asset_file.path', 'in', paths)]))
 diff --git a/server/src/repositories/session.repository.ts b/server/src/repositories/session.repository.ts
-index 6425a21..25e84c9 100644
+index 5327961..05bd6ff 100644
 --- a/server/src/repositories/session.repository.ts
 +++ b/server/src/repositories/session.repository.ts
 @@ -35,6 +35,15 @@ export class SessionRepository {
@@ -378,11 +378,11 @@ index 6425a21..25e84c9 100644
 +      .executeTakeFirst();
 +  }
 +
-   @GenerateSql({ params: [DummyValue.UUID] })
-   async isPendingSyncReset(id: string) {
-     const result = await this.db
+   @GenerateSql({ params: [DummyValue.UUID, DummyValue.TRANSACTION] })
+   async isPendingSyncReset(id: string, trx: TransactionHandle) {
+     const result = await trx
 diff --git a/server/src/services/asset-media.service.spec.ts b/server/src/services/asset-media.service.spec.ts
-index 1df6dc1..5b8fc31 100644
+index a9ff26f..7bedc8e 100644
 --- a/server/src/services/asset-media.service.spec.ts
 +++ b/server/src/services/asset-media.service.spec.ts
 @@ -170,6 +170,8 @@ const assetEntity = Object.freeze({
@@ -394,7 +394,7 @@ index 1df6dc1..5b8fc31 100644
  describe(AssetMediaService.name, () => {
    let sut: AssetMediaService;
    let mocks: ServiceMocks;
-@@ -809,6 +811,7 @@ describe(AssetMediaService.name, () => {
+@@ -855,6 +857,7 @@ describe(AssetMediaService.name, () => {
        mocks.asset.getForVideo.mockResolvedValue({
          originalPath: asset.originalPath,
          encodedVideoPath: asset.files[0].path,
@@ -402,7 +402,7 @@ index 1df6dc1..5b8fc31 100644
        });
  
        await expect(sut.playbackVideo(authStub.admin, asset.id)).resolves.toEqual(
-@@ -816,16 +819,73 @@ describe(AssetMediaService.name, () => {
+@@ -862,16 +865,73 @@ describe(AssetMediaService.name, () => {
            path: '/path/to/encoded/video.mp4',
            cacheControl: CacheControl.PrivateWithCache,
            contentType: 'video/mp4',
@@ -476,7 +476,7 @@ index 1df6dc1..5b8fc31 100644
        });
  
        await expect(sut.playbackVideo(authStub.admin, asset.id)).resolves.toEqual(
-@@ -833,6 +893,7 @@ describe(AssetMediaService.name, () => {
+@@ -879,6 +939,7 @@ describe(AssetMediaService.name, () => {
            path: asset.originalPath,
            cacheControl: CacheControl.PrivateWithCache,
            contentType: 'application/octet-stream',
@@ -485,19 +485,19 @@ index 1df6dc1..5b8fc31 100644
        );
      });
 diff --git a/server/src/services/asset-media.service.ts b/server/src/services/asset-media.service.ts
-index 15d3564..6d021e6 100644
+index 4e0f0ce..64b12ba 100644
 --- a/server/src/services/asset-media.service.ts
 +++ b/server/src/services/asset-media.service.ts
-@@ -35,7 +35,7 @@ import { asUploadRequest, onBeforeLink } from 'src/utils/asset.util.js';
- import { isAssetChecksumConstraint } from 'src/utils/database.js';
- import { ImmichFileResponse, getFileNameWithoutExtension, getFilenameExtension } from 'src/utils/file.js';
+@@ -40,7 +40,7 @@ import {
+   getFilenameExtension,
+ } from 'src/utils/file.js';
  import { mimeTypes } from 'src/utils/mime-types.js';
 -import { fromChecksum } from 'src/utils/request.js';
 +import { VideoClient, fromChecksum, getVideoClientKey, isVideoClientListed } from 'src/utils/request.js';
  
  export interface AssetMediaRedirectResponse {
    targetSize: AssetMediaSize | 'original';
-@@ -300,7 +300,11 @@ export class AssetMediaService extends BaseService {
+@@ -287,7 +287,11 @@ export class AssetMediaService extends BaseService {
      });
    }
  
@@ -510,7 +510,7 @@ index 15d3564..6d021e6 100644
      await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
  
      const asset = await this.assetRepository.getForVideo(id);
-@@ -309,15 +313,36 @@ export class AssetMediaService extends BaseService {
+@@ -296,15 +300,36 @@ export class AssetMediaService extends BaseService {
        throw new NotFoundException('Asset not found or asset is not a video');
      }
  
@@ -550,10 +550,10 @@ index 15d3564..6d021e6 100644
      const checksums: Buffer[] = dto.assets.map((asset) => fromChecksum(asset.checksum));
      const results = await this.assetRepository.getByChecksums(auth.user.id, checksums);
 diff --git a/server/src/services/asset.service.ts b/server/src/services/asset.service.ts
-index e53d20f..b80e45a 100644
+index ce1834a..2ab1c2c 100644
 --- a/server/src/services/asset.service.ts
 +++ b/server/src/services/asset.service.ts
-@@ -360,6 +360,7 @@ export class AssetService extends BaseService {
+@@ -399,6 +399,7 @@ export class AssetService extends BaseService {
        assetFiles.editedPreviewFile?.path,
        assetFiles.editedThumbnailFile?.path,
        assetFiles.encodedVideoFile?.path,
@@ -562,10 +562,10 @@ index e53d20f..b80e45a 100644
  
      if (deleteOnDisk) {
 diff --git a/server/src/services/auth.service.spec.ts b/server/src/services/auth.service.spec.ts
-index b22f989..5ca86f4 100644
+index 9c8ab7a..7b6a0e4 100644
 --- a/server/src/services/auth.service.spec.ts
 +++ b/server/src/services/auth.service.spec.ts
-@@ -31,10 +31,29 @@ const dto = {
+@@ -32,10 +32,29 @@ const dto = {
    password: 'password',
  };
  
@@ -595,7 +595,7 @@ index b22f989..5ca86f4 100644
    beforeEach(() => {
      ({ sut, mocks } = newTestService(AuthService));
  
-@@ -599,6 +618,60 @@ describe(AuthService.name, () => {
+@@ -688,6 +707,60 @@ describe(AuthService.name, () => {
  
        expect(mocks.session.update).toHaveBeenCalled();
      });
@@ -657,10 +657,10 @@ index b22f989..5ca86f4 100644
  
    describe('validate - api key', () => {
 diff --git a/server/src/services/auth.service.ts b/server/src/services/auth.service.ts
-index dc28583..c53c656 100644
+index 1ad945c..70d0683 100644
 --- a/server/src/services/auth.service.ts
 +++ b/server/src/services/auth.service.ts
-@@ -555,16 +555,22 @@ export class AuthService extends BaseService {
+@@ -612,16 +612,22 @@ export class AuthService extends BaseService {
      const session = await this.sessionRepository.getByToken(hashed);
      if (session?.user) {
        const { appVersion, deviceOS, deviceType } = getUserAgentDetails(headers);
@@ -688,10 +688,10 @@ index dc28583..c53c656 100644
        }
  
 diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
-index 554776f..24dfe7b 100644
+index 608fc6a..bf57a88 100644
 --- a/server/src/services/media.service.spec.ts
 +++ b/server/src/services/media.service.spec.ts
-@@ -2088,12 +2088,12 @@ describe(MediaService.name, () => {
+@@ -2233,12 +2233,12 @@ describe(MediaService.name, () => {
    describe('handleQueueVideoConversion', () => {
      it('should queue all video assets', async () => {
        const asset = AssetFactory.create({ type: AssetType.Video });
@@ -706,7 +706,7 @@ index 554776f..24dfe7b 100644
        expect(mocks.job.queueAll).toHaveBeenCalledWith([
          {
            name: JobName.AssetEncodeVideo,
-@@ -2104,11 +2104,11 @@ describe(MediaService.name, () => {
+@@ -2249,11 +2249,11 @@ describe(MediaService.name, () => {
  
      it('should queue all video assets without encoded videos', async () => {
        const asset = AssetFactory.create({ type: AssetType.Video });
@@ -720,7 +720,7 @@ index 554776f..24dfe7b 100644
        expect(mocks.job.queueAll).toHaveBeenCalledWith([
          {
            name: JobName.AssetEncodeVideo,
-@@ -2119,10 +2119,10 @@ describe(MediaService.name, () => {
+@@ -2264,10 +2264,10 @@ describe(MediaService.name, () => {
  
      it('should queue hidden assets when force is not set', async () => {
        const asset = AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Hidden });
@@ -733,7 +733,7 @@ index 554776f..24dfe7b 100644
        expect(mocks.job.queueAll).toHaveBeenCalledWith([
          {
            name: JobName.AssetEncodeVideo,
-@@ -2130,6 +2130,24 @@ describe(MediaService.name, () => {
+@@ -2275,6 +2275,24 @@ describe(MediaService.name, () => {
          },
        ]);
      });
@@ -758,7 +758,34 @@ index 554776f..24dfe7b 100644
    });
  
    describe('handleVideoConversion', () => {
-@@ -3620,6 +3638,165 @@ describe(MediaService.name, () => {
+@@ -3363,7 +3381,7 @@ describe(MediaService.name, () => {
+         expect.objectContaining({
+           outputOptions: expect.arrayContaining([
+             '-vf',
+-            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=nv12,hwupload=extra_hw_frames=64',
++            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=nv12,hwupload=extra_hw_frames=64',
+           ]),
+         }),
+       );
+@@ -3502,7 +3520,7 @@ describe(MediaService.name, () => {
+           inputOptions: ['-init_hw_device', 'qsv=hw,child_device=/dev/dri/renderD128', '-filter_hw_device', 'hw'],
+           outputOptions: expect.arrayContaining([
+             expect.stringContaining(
+-              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p,hwupload=extra_hw_frames=64',
++              'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=nv12,hwupload=extra_hw_frames=64',
+             ),
+           ]),
+           twoPass: false,
+@@ -3631,7 +3649,7 @@ describe(MediaService.name, () => {
+         expect.objectContaining({
+           outputOptions: expect.arrayContaining([
+             '-vf',
+-            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=nv12,hwupload=extra_hw_frames=64',
++            'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=nv12,hwupload=extra_hw_frames=64',
+           ]),
+         }),
+       );
+@@ -3801,6 +3819,165 @@ describe(MediaService.name, () => {
        );
      });
  
@@ -925,7 +952,7 @@ index 554776f..24dfe7b 100644
        mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamHDR });
        mocks.systemMetadata.get.mockResolvedValue({
 diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
-index 5cf63ed..a2f8258 100644
+index b66cbbb..83e883d 100644
 --- a/server/src/services/media.service.ts
 +++ b/server/src/services/media.service.ts
 @@ -35,6 +35,7 @@ import type {
@@ -945,7 +972,7 @@ index 5cf63ed..a2f8258 100644
  import { mimeTypes } from 'src/utils/mime-types.js';
  import { batched, clamp } from 'src/utils/misc.js';
  import { getOutputDimensions } from 'src/utils/transform.js';
-@@ -570,10 +571,17 @@ export class MediaService extends BaseService {
+@@ -573,10 +574,17 @@ export class MediaService extends BaseService {
    @OnJob({ name: JobName.AssetEncodeVideoQueueAll, queue: QueueName.VideoConversion })
    async handleQueueVideoConversion(job: JobOf<JobName.AssetEncodeVideoQueueAll>): Promise<JobStatus> {
      const { force } = job;
@@ -965,7 +992,7 @@ index 5cf63ed..a2f8258 100644
        );
      }
  
-@@ -581,7 +589,7 @@ export class MediaService extends BaseService {
+@@ -584,7 +592,7 @@ export class MediaService extends BaseService {
    }
  
    @OnJob({ name: JobName.AssetEncodeVideo, queue: QueueName.VideoConversion })
@@ -974,7 +1001,7 @@ index 5cf63ed..a2f8258 100644
      const asset = await this.assetJobRepository.getForVideoConversion(id);
      if (!asset) {
        return JobStatus.Failed;
-@@ -602,7 +610,8 @@ export class MediaService extends BaseService {
+@@ -605,7 +613,8 @@ export class MediaService extends BaseService {
        return JobStatus.Failed;
      }
  
@@ -984,7 +1011,7 @@ index 5cf63ed..a2f8258 100644
      if (
        ffmpeg.accel === TranscodeHardwareAcceleration.Qsv &&
        ffmpeg.accelDecode &&
-@@ -612,13 +621,16 @@ export class MediaService extends BaseService {
+@@ -615,13 +624,16 @@ export class MediaService extends BaseService {
        // QSVのhw復号はHDRの付随情報(上限輝度、Dolby Vision)を落とし、明るさが変わる→CPUで復号
        ffmpeg = { ...ffmpeg, accelDecode: false };
      }
@@ -1005,7 +1032,7 @@ index 5cf63ed..a2f8258 100644
        } else {
          this.logger.verbose(`Asset ${asset.id} does not require transcoding based on current policy, skipping`);
        }
-@@ -626,12 +638,97 @@ export class MediaService extends BaseService {
+@@ -629,12 +641,97 @@ export class MediaService extends BaseService {
        return JobStatus.Skipped;
      }
  
@@ -1106,7 +1133,7 @@ index 5cf63ed..a2f8258 100644
        );
      }
  
-@@ -640,7 +737,7 @@ export class MediaService extends BaseService {
+@@ -643,7 +740,7 @@ export class MediaService extends BaseService {
      } catch (error: any) {
        this.logger.error(`Error occurred during transcoding: ${error.message}`);
        if (ffmpeg.accel === TranscodeHardwareAcceleration.Disabled) {
@@ -1115,7 +1142,7 @@ index 5cf63ed..a2f8258 100644
        }
  
        let isPartialFallbackSuccess = false;
-@@ -648,8 +745,7 @@ export class MediaService extends BaseService {
+@@ -651,8 +748,7 @@ export class MediaService extends BaseService {
          try {
            this.logger.error(`Retrying with ${ffmpeg.accel.toUpperCase()}-accelerated encoding and software decoding`);
            ffmpeg = { ...ffmpeg, accelDecode: false };
@@ -1125,7 +1152,7 @@ index 5cf63ed..a2f8258 100644
            isPartialFallbackSuccess = true;
          } catch (error: any) {
            this.logger.error(`Error occurred during transcoding: ${error.message}`);
-@@ -659,21 +755,11 @@ export class MediaService extends BaseService {
+@@ -662,21 +758,11 @@ export class MediaService extends BaseService {
        if (!isPartialFallbackSuccess) {
          this.logger.error(`Retrying with ${ffmpeg.accel.toUpperCase()} acceleration disabled`);
          ffmpeg = { ...ffmpeg, accel: TranscodeHardwareAcceleration.Disabled };
@@ -1150,10 +1177,10 @@ index 5cf63ed..a2f8258 100644
  
    private getTranscodeTarget(
 diff --git a/server/src/services/system-config.service.spec.ts b/server/src/services/system-config.service.spec.ts
-index 23c7d7c..2bb5ccb 100644
+index 7ea0804..8f0350d 100644
 --- a/server/src/services/system-config.service.spec.ts
 +++ b/server/src/services/system-config.service.spec.ts
-@@ -81,6 +81,10 @@ const updatedConfig = Object.freeze<SystemConfig>({
+@@ -93,6 +93,10 @@ const updatedConfig = Object.freeze<SystemConfig>({
        videoCodecs: [VideoCodec.H264, VideoCodec.Hevc],
        resolutions: [HlsVideoResolution.p480, HlsVideoResolution.p720, HlsVideoResolution.p1080],
      },
@@ -1165,10 +1192,10 @@ index 23c7d7c..2bb5ccb 100644
    integrityChecks: {
      untrackedFiles: {
 diff --git a/server/src/types.ts b/server/src/types.ts
-index d6310dc..bd92bce 100644
+index ed0269a..281ac10 100644
 --- a/server/src/types.ts
 +++ b/server/src/types.ts
-@@ -232,6 +232,11 @@ export interface IEntityJob extends IBaseJob {
+@@ -206,6 +206,11 @@ export interface IEntityJob extends IBaseJob {
    notify?: boolean;
  }
  
@@ -1180,7 +1207,7 @@ index d6310dc..bd92bce 100644
  export interface IAssetDeleteJob extends IEntityJob {
    deleteOnDisk: boolean;
  }
-@@ -348,7 +353,7 @@ export type JobItem =
+@@ -318,7 +323,7 @@ export type JobItem =
  
    // Transcoding
    | { name: JobName.AssetEncodeVideoQueueAll; data: IBaseJob }
@@ -1202,10 +1229,10 @@ index 71306ab..2619e08 100644
  
  export const addAssets = async (
 diff --git a/server/src/utils/file.ts b/server/src/utils/file.ts
-index abe9ea6..e7a693f 100644
+index ac086d4..eecdd3d 100644
 --- a/server/src/utils/file.ts
 +++ b/server/src/utils/file.ts
-@@ -29,6 +29,8 @@ export class ImmichFileResponse {
+@@ -42,6 +42,8 @@ export class ImmichFileResponse {
    public readonly contentType!: string;
    public readonly cacheControl!: CacheControl;
    public readonly fileName?: string;
@@ -1214,7 +1241,7 @@ index abe9ea6..e7a693f 100644
  
    constructor(response: ImmichFileResponse) {
      Object.assign(this, response);
-@@ -70,7 +72,7 @@ export const sendFile = async (
+@@ -83,7 +85,7 @@ export const sendFile = async (
        res.header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
      }
  
@@ -1224,10 +1251,10 @@ index abe9ea6..e7a693f 100644
      const { canWrite } = onRouteError(undefined, res, error, logger);
      if (canWrite) {
 diff --git a/server/src/utils/media.ts b/server/src/utils/media.ts
-index 4659c10..41dcf05 100644
+index cf3a636..6b1caef 100644
 --- a/server/src/utils/media.ts
 +++ b/server/src/utils/media.ts
-@@ -36,6 +36,18 @@ export const isHdrVideo = (videoStream: VideoStreamInfo): boolean =>
+@@ -37,6 +37,18 @@ export const isHdrVideo = (videoStream: VideoStreamInfo): boolean =>
    videoStream.colorTransfer === ColorTransfer.AribStdB67 ||
    (videoStream.dvProfile !== null && videoStream.dvBlSignalCompatibilityId === DvSignalCompatibility.None);
  
@@ -1246,7 +1273,7 @@ index 4659c10..41dcf05 100644
  export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.abs(videoStream.rotation) === 90;
  
  // whether the video is portrait once its rotation is applied
-@@ -76,6 +88,8 @@ export const getCodecString = (codec: VideoCodec, width: number, height: number,
+@@ -77,6 +89,8 @@ export const getCodecString = (codec: VideoCodec, width: number, height: number,
  
  export class BaseConfig implements VideoCodecSWConfig {
    readonly presets = ['veryslow', 'slower', 'slow', 'medium', 'fast', 'faster', 'veryfast', 'superfast', 'ultrafast'];
@@ -1255,7 +1282,7 @@ index 4659c10..41dcf05 100644
    protected constructor(
      protected config: ConfigFFmpegDto,
      // eslint-disable-next-line unicorn/no-object-as-default-parameter
-@@ -89,6 +103,12 @@ export class BaseConfig implements VideoCodecSWConfig {
+@@ -90,6 +104,12 @@ export class BaseConfig implements VideoCodecSWConfig {
      return BaseConfig.getHWCodecConfig(config, interfaces, tune);
    }
  
@@ -1268,7 +1295,7 @@ index 4659c10..41dcf05 100644
    private static getSWCodecConfig(config: ConfigFFmpegDto, tune?: VideoTuning): VideoCodecSWConfig {
      switch (config.targetVideoCodec) {
        case VideoCodec.H264: {
-@@ -262,6 +282,19 @@ export class BaseConfig implements VideoCodecSWConfig {
+@@ -265,6 +285,19 @@ export class BaseConfig implements VideoCodecSWConfig {
      if (isHvc) {
        options.push('-tag:v', 'hvc1');
      }
@@ -1288,7 +1315,7 @@ index 4659c10..41dcf05 100644
  
      return options;
    }
-@@ -279,13 +312,23 @@ export class BaseConfig implements VideoCodecSWConfig {
+@@ -282,13 +315,23 @@ export class BaseConfig implements VideoCodecSWConfig {
      const tonemapOptions = this.getToneMapping(videoStream);
      if (tonemapOptions.length > 0) {
        options.push(...tonemapOptions);
@@ -1314,7 +1341,34 @@ index 4659c10..41dcf05 100644
    getPresetOptions() {
      return ['-preset', this.config.preset];
    }
-@@ -852,9 +895,12 @@ export class QsvSwDecodeConfig extends BaseHWConfig {
+@@ -385,7 +428,7 @@ export class BaseConfig implements VideoCodecSWConfig {
+     return hasMode ? ['tonemap_mode=lum', 'peak=100'] : ['peak=100'];
+   }
+ 
+-  getToneMapXOptions() {
++  getToneMapXOptions(format = 'yuv420p') {
+     const { primaries, transfer, matrix } = this.getColors();
+     return [
+       `tonemap=${this.config.tonemap}`,
+@@ -395,7 +438,7 @@ export class BaseConfig implements VideoCodecSWConfig {
+       `m=${matrix}`,
+       `r=${this.getToneMapRange()}`,
+       ...this.getToneMapTuning({ hasMode: false }),
+-      'format=yuv420p',
++      `format=${format}`,
+     ].join(':');
+   }
+ 
+@@ -439,7 +482,7 @@ export class BaseConfig implements VideoCodecSWConfig {
+       return [];
+     }
+ 
+-    return [`tonemapx=${this.getToneMapXOptions()}`];
++    return [`tonemapx=${this.getToneMapXOptions(format)}`];
+   }
+ 
+   getAudioEncoder(): string {
+@@ -844,9 +887,12 @@ export class QsvSwDecodeConfig extends BaseHWConfig {
  
    getFilterOptions(videoStream: VideoStreamInfo) {
      const options = this.getToneMapping(videoStream);
@@ -1328,7 +1382,16 @@ index 4659c10..41dcf05 100644
      }
      return options;
    }
-@@ -943,8 +989,8 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
+@@ -854,7 +900,7 @@ export class QsvSwDecodeConfig extends BaseHWConfig {
+   getToneMapping(videoStream: VideoStreamInfo) {
+     // Output nv12 when tone-mapping instead of having ffmpeg convert from yuv420p
+     const options = super.getToneMapping(videoStream, 'nv12');
+-    if (options.length === 0 && videoStream.pixelFormat !== 'nv12') {
++    if (!this.keepHdr && options.length === 0 && videoStream.pixelFormat !== 'nv12') {
+       options.push('format=nv12');
+     }
+     return options;
+@@ -944,8 +990,8 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
    getFilterOptions(videoStream: VideoStreamInfo) {
      const options = [];
      const tonemapOptions = this.getToneMapping(videoStream);
@@ -1339,7 +1402,7 @@ index 4659c10..41dcf05 100644
      } else if (this.shouldScale(videoStream)) {
        options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq`);
      }
-@@ -988,9 +1034,12 @@ export class VaapiSwDecodeConfig extends BaseHWConfig {
+@@ -989,9 +1035,12 @@ export class VaapiSwDecodeConfig extends BaseHWConfig {
  
    getFilterOptions(videoStream: VideoStreamInfo) {
      const options = this.getToneMapping(videoStream);
@@ -1353,7 +1416,16 @@ index 4659c10..41dcf05 100644
      }
  
      return options;
-@@ -1069,8 +1118,8 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
+@@ -1000,7 +1049,7 @@ export class VaapiSwDecodeConfig extends BaseHWConfig {
+   getToneMapping(videoStream: VideoStreamInfo) {
+     // some drivers (e.g. Mesa radeonsi on AMD) reject yuv420p surfaces and FFmpeg doesn't auto-convert for VAAPI
+     const options = super.getToneMapping(videoStream, 'nv12');
+-    if (options.length === 0 && videoStream.pixelFormat !== 'nv12') {
++    if (!this.keepHdr && options.length === 0 && videoStream.pixelFormat !== 'nv12') {
+       options.push('format=nv12');
+     }
+     return options;
+@@ -1079,8 +1128,8 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
    getFilterOptions(videoStream: VideoStreamInfo) {
      const options = [];
      const tonemapOptions = this.getToneMapping(videoStream);
@@ -1365,17 +1437,17 @@ index 4659c10..41dcf05 100644
        options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq`);
      }
 diff --git a/server/src/utils/request.spec.ts b/server/src/utils/request.spec.ts
-index ad8c252..6de51af 100644
+index f6ee5d9..6e4ecf5 100644
 --- a/server/src/utils/request.spec.ts
 +++ b/server/src/utils/request.spec.ts
 @@ -1,4 +1,4 @@
--import { getAppVersionFromUA } from 'src/utils/request.js';
-+import { getAppVersionFromUA, getVideoClientKey, isVideoClientListed } from 'src/utils/request.js';
+-import { getAppVersionFromUA, isSensitiveKey, redactUrl } from 'src/utils/request.js';
++import { getAppVersionFromUA, getVideoClientKey, isVideoClientListed, isSensitiveKey, redactUrl } from 'src/utils/request.js';
  
  describe(getAppVersionFromUA.name, () => {
    it('should get the app version for android', () => {
-@@ -27,3 +27,49 @@ describe(getAppVersionFromUA.name, () => {
-     });
+@@ -54,3 +54,49 @@ describe(isSensitiveKey.name, () => {
+     expect(isSensitiveKey(key)).toBe(false);
    });
  });
 +
@@ -1425,12 +1497,12 @@ index ad8c252..6de51af 100644
 +  });
 +});
 diff --git a/server/src/utils/request.ts b/server/src/utils/request.ts
-index 4cd8dec..b0e15f0 100644
+index c98b22e..326d370 100644
 --- a/server/src/utils/request.ts
 +++ b/server/src/utils/request.ts
-@@ -13,6 +13,46 @@ export const getAppVersionFromUA = (ua: string) =>
-   ua.match(/^Immich_(?:Android|iOS|Unknown)_(?<appVersion>.+)$/)?.groups?.appVersion ??
-   null;
+@@ -11,6 +11,46 @@ export const fromMaybeArray = <T>(param: T | T[]) => (Array.isArray(param) ? par
+ export const getAppVersionFromUA = (ua: string) =>
+   /^immich-(?:android|ios|unknown)\/(?<appVersion>.+)$/.exec(ua)?.groups?.appVersion ?? null;
  
 +export type VideoClient = {
 +  userAgent?: string;
@@ -1476,27 +1548,28 @@ index 4cd8dec..b0e15f0 100644
    const userAgent = UAParser(headers['user-agent']);
    const appVersion = getAppVersionFromUA(headers['user-agent'] ?? '');
 diff --git a/server/test/medium/specs/services/integrity.service.spec.ts b/server/test/medium/specs/services/integrity.service.spec.ts
-index 09b2311..3020cfc 100644
+index 8ae8c77..dc3a93c 100644
 --- a/server/test/medium/specs/services/integrity.service.spec.ts
 +++ b/server/test/medium/specs/services/integrity.service.spec.ts
-@@ -278,10 +278,11 @@ describe(IntegrityService.name, () => {
+@@ -280,11 +280,12 @@ describe(IntegrityService.name, () => {
  
        const { asset } = await ctx.newAsset({ ownerId, originalPath: '/path/to/file1' });
        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.EncodedVideo, path: '/path/to/file2' });
 +      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.EncodedVideoHdr, path: '/path/to/file2-hdr' });
+       await ctx.newUpload({ ownerId, path: '/path/to/upload' });
  
        await sut.handleUntrackedFiles({
          type: 'asset',
--        paths: ['/path/to/file1', '/path/to/file2', '/path/to/untracked'],
-+        paths: ['/path/to/file1', '/path/to/file2', '/path/to/file2-hdr', '/path/to/untracked'],
+-        paths: ['/path/to/file1', '/path/to/file2', '/path/to/upload', '/path/to/untracked'],
++        paths: ['/path/to/file1', '/path/to/file2', '/path/to/file2-hdr', '/path/to/upload', '/path/to/untracked'],
        });
  
        await expect(
 diff --git a/web/src/lib/utils.ts b/web/src/lib/utils.ts
-index febeaaf..4903729 100644
+index 0c8cc40..d222177 100644
 --- a/web/src/lib/utils.ts
 +++ b/web/src/lib/utils.ts
-@@ -240,7 +240,9 @@ export const getAssetMediaUrl = (options: AssetUrlOptions) => {
+@@ -180,7 +180,9 @@ export const getAssetMediaUrl = (options: AssetUrlOptions) => {
  
  export const getAssetPlaybackUrl = (options: AssetUrlOptions) => {
    const { id, cacheKey: c } = options;
@@ -1508,10 +1581,10 @@ index febeaaf..4903729 100644
  
  export const getAssetHlsUrl = (id: string) => {
 diff --git a/web/src/routes/admin/system-settings/FFmpegSettings.svelte b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
-index 50a634e..4e41b5e 100644
+index dfd0aca..d7e73fa 100644
 --- a/web/src/routes/admin/system-settings/FFmpegSettings.svelte
 +++ b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
-@@ -21,16 +21,33 @@
+@@ -20,15 +20,32 @@
    import { Icon, Link } from '@immich/ui';
    import { mdiHelpCircleOutline } from '@mdi/js';
    import { cloneDeep, isEqual, sortBy } from 'lodash-es';
@@ -1525,7 +1598,6 @@ index 50a634e..4e41b5e 100644
    const query = createPreloadedQuery(getAdminConfigQuery);
    const config = $derived(query.data);
  
-   const disabled = $derived(featureFlagsManager.value.configFile);
    let configToEdit = $state(cloneDeep(config));
 +
 +  // HDR版を渡す端末=1行に1つ(機種名にカンマが入るため)。入力中の文はそのまま保ち、配列だけ更新する
@@ -1545,7 +1617,7 @@ index 50a634e..4e41b5e 100644
  </script>
  
  <div>
-@@ -399,6 +416,36 @@
+@@ -397,6 +414,37 @@
            </div>
          </SettingAccordion>
  
@@ -1560,13 +1632,14 @@ index 50a634e..4e41b5e 100644
 +              subtitle={$t('admin.transcoding_hdr_video_enabled_description')}
 +              bind:checked={configToEdit.ffmpeg.hdrVideo.enabled}
 +              isEdited={configToEdit.ffmpeg.hdrVideo.enabled !== config.ffmpeg.hdrVideo.enabled}
-+              {disabled}
++              key="ffmpeg.hdrVideo.enabled"
 +            />
 +
 +            <SettingTextarea
 +              label={$t('admin.transcoding_hdr_video_clients')}
 +              description={$t('admin.transcoding_hdr_video_clients_description')}
-+              disabled={disabled || !configToEdit.ffmpeg.hdrVideo.enabled}
++              key="ffmpeg.hdrVideo.clients"
++              disabled={!configToEdit.ffmpeg.hdrVideo.enabled}
 +              bind:value={
 +                () => hdrClientsText,
 +                (value) => {
@@ -1583,10 +1656,10 @@ index 50a634e..4e41b5e 100644
            key="realtime-transcoding"
            title={$t('admin.transcoding_realtime')}
 diff --git a/web/test/common/payloads.ts b/web/test/common/payloads.ts
-index 94d40d0..20620c6 100644
+index 82fd5ff..01369d0 100644
 --- a/web/test/common/payloads.ts
 +++ b/web/test/common/payloads.ts
-@@ -171,6 +171,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
+@@ -194,6 +194,7 @@ const adminConfig = (overrides: Partial<ResponseOf<'getAdminConfig'>> = {}): Res
      tonemap: ToneMapping.Hable,
      accel: TranscodeHWAccel.Disabled,
      accelDecode: true,

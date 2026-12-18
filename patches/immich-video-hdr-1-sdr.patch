@@ -1,8 +1,8 @@
 diff --git a/i18n/en.json b/i18n/en.json
-index 640b878..5025bc8 100644
+index 08a86d9..193bad9 100644
 --- a/i18n/en.json
 +++ b/i18n/en.json
-@@ -470,7 +470,7 @@
+@@ -488,7 +488,7 @@
      "transcoding_threads": "Threads",
      "transcoding_threads_description": "Higher values lead to faster encoding, but leave less room for the server to process other tasks while active. This value should not be more than the number of CPU cores. Maximizes utilization if set to 0.",
      "transcoding_tone_mapping": "Tone-mapping",
@@ -12,10 +12,10 @@ index 640b878..5025bc8 100644
      "transcoding_transcode_policy_description": "Policy for when a video should be transcoded. HDR videos and videos with a pixel format other than YUV 4:2:0 will always be transcoded (except if transcoding is disabled).",
      "transcoding_two_pass_encoding": "Two-pass encoding",
 diff --git a/i18n/ja.json b/i18n/ja.json
-index 8db3f4e..584af57 100644
+index ed373f4..32dd5cb 100644
 --- a/i18n/ja.json
 +++ b/i18n/ja.json
-@@ -464,7 +464,7 @@
+@@ -462,7 +462,7 @@
      "transcoding_threads": "スレッド数",
      "transcoding_threads_description": "値を高くするとエンコード速度が速くなりますが、アクティブな間はサーバーが他のタスクを処理する余裕が少なくなります。この値はCPUのコア数を超えないようにする必要があります。\"0\" に設定すると、最大限利用されます。",
      "transcoding_tone_mapping": "トーンマッピング",
@@ -25,10 +25,10 @@ index 8db3f4e..584af57 100644
      "transcoding_transcode_policy_description": "動画の変換ポリシー。HDR動画、およびYUV 4:2:0以外のピクセルフォーマットの動画は、常に変換されます。(変換が無効な場合を除く)",
      "transcoding_two_pass_encoding": "Two-passエンコード",
 diff --git a/open-api/immich-openapi-specs.json b/open-api/immich-openapi-specs.json
-index 7e6e054..7bf9643 100644
+index 6e238bd..e9e6a68 100644
 --- a/open-api/immich-openapi-specs.json
 +++ b/open-api/immich-openapi-specs.json
-@@ -33224,6 +33224,7 @@
+@@ -35632,6 +35632,7 @@
        "ToneMapping": {
          "description": "Tone mapping",
          "enum": [
@@ -37,10 +37,10 @@ index 7e6e054..7bf9643 100644
            "mobius",
            "reinhard",
 diff --git a/packages/sdk/src/fetch-client.ts b/packages/sdk/src/fetch-client.ts
-index 9133c90..7f788bb 100644
+index 2e1487a..934b220 100644
 --- a/packages/sdk/src/fetch-client.ts
 +++ b/packages/sdk/src/fetch-client.ts
-@@ -8210,6 +8210,7 @@ export enum HlsVideoResolution {
+@@ -8641,6 +8641,7 @@ export enum HlsVideoResolution {
      $2160 = 2160
  }
  export enum ToneMapping {
@@ -49,10 +49,10 @@ index 9133c90..7f788bb 100644
      Mobius = "mobius",
      Reinhard = "reinhard",
 diff --git a/server/src/enum.ts b/server/src/enum.ts
-index de6307e..f0ac6d3 100644
+index ef11988..17f617e 100644
 --- a/server/src/enum.ts
 +++ b/server/src/enum.ts
-@@ -571,6 +571,7 @@ export const TranscodeHardwareAccelerationSchema = z
+@@ -594,6 +594,7 @@ export const TranscodeHardwareAccelerationSchema = z
    .meta({ id: 'TranscodeHWAccel' });
  
  export enum ToneMapping {
@@ -61,56 +61,29 @@ index de6307e..f0ac6d3 100644
    Mobius = 'mobius',
    Reinhard = 'reinhard',
 diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
-index 9e9e918..554776f 100644
+index 863bdb6..608fc6a 100644
 --- a/server/src/services/media.service.spec.ts
 +++ b/server/src/services/media.service.spec.ts
-@@ -10,13 +10,17 @@ import {
+@@ -8,16 +8,17 @@ import {
    AssetType,
    AssetVisibility,
    AudioCodec,
--  Colorspace,
-   CQMode,
-+  ColorTransfer,
-+  Colorspace,
-+  DvProfile,
-+  DvSignalCompatibility,
++  CQMode,
+   ColorTransfer,
+   Colorspace,
+   DvProfile,
+   DvSignalCompatibility,
+-  CQMode,
    ExifOrientation,
+   ImageEffort,
    ImageFormat,
    JobName,
    JobStatus,
-   RawExtractedFormat,
 +  ToneMapping,
    TranscodeHardwareAcceleration,
    TranscodePolicy,
    VideoCodec,
-@@ -578,6 +582,26 @@ describe(MediaService.name, () => {
-       );
-     });
- 
-+    it('should tonemap thumbnail with bt2390 in full range without peak', async () => {
-+      const asset = AssetFactory.from({ type: AssetType.Video, originalPath: '/original/path.ext' }).exif().build();
-+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
-+        ...getForGenerateThumbnail(asset),
-+        ...probeStub.videoStreamHDR,
-+      });
-+      mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { tonemap: ToneMapping.Bt2390 } });
-+      await sut.handleGenerateThumbnails({ id: asset.id });
-+
-+      expect(mocks.media.transcode).toHaveBeenCalledWith(
-+        '/original/path.ext',
-+        expect.any(String),
-+        expect.objectContaining({
-+          outputOptions: expect.arrayContaining([
-+            expect.stringContaining('tonemapx=tonemap=bt2390:desat=0:p=bt709:t=bt709:m=bt709:r=pc:format=yuv420p'),
-+          ]),
-+        }),
-+      );
-+    });
-+
-     it('should tonemap thumbnail for hdr video', async () => {
-       const asset = AssetFactory.from({ type: AssetType.Video, originalPath: '/original/path.ext' }).exif().build();
-       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
-@@ -3103,7 +3127,7 @@ describe(MediaService.name, () => {
+@@ -3252,7 +3253,7 @@ describe(MediaService.name, () => {
            inputOptions: expect.arrayContaining(['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']),
            outputOptions: expect.arrayContaining([
              expect.stringContaining(
@@ -119,7 +92,7 @@ index 9e9e918..554776f 100644
              ),
            ]),
            twoPass: false,
-@@ -3317,7 +3341,7 @@ describe(MediaService.name, () => {
+@@ -3486,7 +3487,7 @@ describe(MediaService.name, () => {
        );
      });
  
@@ -128,7 +101,7 @@ index 9e9e918..554776f 100644
        mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStreamHDR });
        mocks.systemMetadata.get.mockResolvedValue({
          ffmpeg: { accel: TranscodeHardwareAcceleration.Qsv, accelDecode: true },
-@@ -3329,19 +3353,10 @@ describe(MediaService.name, () => {
+@@ -3498,19 +3499,10 @@ describe(MediaService.name, () => {
          '/original/path.ext',
          expect.any(String),
          expect.objectContaining({
@@ -150,7 +123,7 @@ index 9e9e918..554776f 100644
              ),
            ]),
            twoPass: false,
-@@ -3597,7 +3612,7 @@ describe(MediaService.name, () => {
+@@ -3801,7 +3793,7 @@ describe(MediaService.name, () => {
            ]),
            outputOptions: expect.arrayContaining([
              expect.stringContaining(
@@ -159,7 +132,7 @@ index 9e9e918..554776f 100644
              ),
            ]),
            twoPass: false,
-@@ -3605,6 +3620,83 @@ describe(MediaService.name, () => {
+@@ -3809,6 +3801,83 @@ describe(MediaService.name, () => {
        );
      });
  
@@ -243,7 +216,7 @@ index 9e9e918..554776f 100644
      it('should set format to nv12 for vaapi if input is not yuv420p', async () => {
        mocks.assetJob.getForVideoConversion.mockResolvedValue({ ...asset, ...probeStub.videoStream10Bit });
        mocks.systemMetadata.get.mockResolvedValue({
-@@ -3862,7 +3954,7 @@ describe(MediaService.name, () => {
+@@ -4068,7 +4137,7 @@ describe(MediaService.name, () => {
            ]),
            outputOptions: expect.arrayContaining([
              expect.stringContaining(
@@ -252,7 +225,7 @@ index 9e9e918..554776f 100644
              ),
            ]),
            twoPass: false,
-@@ -3910,7 +4002,7 @@ describe(MediaService.name, () => {
+@@ -4116,7 +4185,7 @@ describe(MediaService.name, () => {
            inputOptions: [],
            outputOptions: expect.arrayContaining([
              expect.stringContaining(
@@ -261,7 +234,7 @@ index 9e9e918..554776f 100644
              ),
            ]),
            twoPass: false,
-@@ -3932,7 +4024,7 @@ describe(MediaService.name, () => {
+@@ -4138,7 +4207,7 @@ describe(MediaService.name, () => {
            inputOptions: expect.any(Array),
            outputOptions: expect.arrayContaining([
              expect.stringContaining(
@@ -270,7 +243,7 @@ index 9e9e918..554776f 100644
              ),
            ]),
            twoPass: false,
-@@ -3955,7 +4047,7 @@ describe(MediaService.name, () => {
+@@ -4161,7 +4230,7 @@ describe(MediaService.name, () => {
              '-c:a',
              'copy',
              '-vf',
@@ -279,7 +252,7 @@ index 9e9e918..554776f 100644
            ]),
            twoPass: false,
          }),
-@@ -3977,7 +4069,7 @@ describe(MediaService.name, () => {
+@@ -4183,7 +4252,7 @@ describe(MediaService.name, () => {
              '-c:a',
              'copy',
              '-vf',
@@ -289,7 +262,7 @@ index 9e9e918..554776f 100644
            twoPass: false,
          }),
 diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
-index 0ad9ff1..5cf63ed 100644
+index dd8c279..b66cbbb 100644
 --- a/server/src/services/media.service.ts
 +++ b/server/src/services/media.service.ts
 @@ -18,6 +18,7 @@ import {
@@ -309,7 +282,7 @@ index 0ad9ff1..5cf63ed 100644
  import { mimeTypes } from 'src/utils/mime-types.js';
  import { batched, clamp } from 'src/utils/misc.js';
  import { getOutputDimensions } from 'src/utils/transform.js';
-@@ -602,6 +603,15 @@ export class MediaService extends BaseService {
+@@ -605,6 +606,15 @@ export class MediaService extends BaseService {
      }
  
      let { ffmpeg } = await this.getConfig({ withCache: true });
@@ -326,18 +299,10 @@ index 0ad9ff1..5cf63ed 100644
      if (target === TranscodeTarget.None && !this.isRemuxRequired(ffmpeg, format)) {
        const encodedVideo = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
 diff --git a/server/src/utils/media.ts b/server/src/utils/media.ts
-index 69327bd..4659c10 100644
+index ff8276a..cf3a636 100644
 --- a/server/src/utils/media.ts
 +++ b/server/src/utils/media.ts
-@@ -12,6 +12,7 @@ import {
-   ColorMatrix,
-   ColorPrimaries,
-   ColorTransfer,
-+  DvSignalCompatibility,
-   ToneMapping,
-   TranscodeHardwareAcceleration,
-   TranscodeTarget,
-@@ -29,6 +30,12 @@ import type {
+@@ -31,6 +31,12 @@ import type {
    VideoTuning,
  } from 'src/types.js';
  
@@ -350,7 +315,7 @@ index 69327bd..4659c10 100644
  export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.abs(videoStream.rotation) === 90;
  
  // whether the video is portrait once its rotation is applied
-@@ -358,10 +365,35 @@ export class BaseConfig implements VideoCodecSWConfig {
+@@ -362,10 +368,35 @@ export class BaseConfig implements VideoCodecSWConfig {
    }
  
    shouldToneMap(videoStream: VideoStreamInfo) {
@@ -390,29 +355,18 @@ index 69327bd..4659c10 100644
    }
  
    getScaling(videoStream: VideoStreamInfo, mult = 2) {
-@@ -404,9 +436,7 @@ export class BaseConfig implements VideoCodecSWConfig {
+@@ -408,9 +439,7 @@ export class BaseConfig implements VideoCodecSWConfig {
        return [];
      }
  
 -    const { primaries, transfer, matrix } = this.getColors();
--    const options = `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`;
+-    const options = `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=${format}`;
 -    return [options];
 +    return [`tonemapx=${this.getToneMapXOptions()}`];
    }
  
    getAudioEncoder(): string {
-@@ -547,6 +577,10 @@ export class ThumbnailConfig extends BaseConfig {
-   getScaling(videoStream: VideoStreamInfo) {
-     return super.getScaling(videoStream) + ':flags=lanczos+accurate_rnd+full_chroma_int:out_range=pc';
-   }
-+
-+  getToneMapRange() {
-+    return 'pc';
-+  }
- }
- 
- export class H264Config extends BaseConfig {
-@@ -755,6 +789,14 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
+@@ -752,6 +781,14 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
  
    getFilterOptions(videoStream: VideoStreamInfo) {
      const options = [];
@@ -427,7 +381,7 @@ index 69327bd..4659c10 100644
      const tonemapOptions = this.getToneMapping(videoStream);
      if (this.shouldScale(videoStream) || (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p'))) {
        options.push(`scale_cuda=${this.getScaling(videoStream)}`);
-@@ -776,11 +818,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
+@@ -773,11 +810,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
        'desat=0',
        `matrix=${matrix}`,
        `primaries=${primaries}`,
@@ -441,7 +395,7 @@ index 69327bd..4659c10 100644
      ];
  
      return [`tonemap_cuda=${tonemapOptions.join(':')}`];
-@@ -923,10 +964,9 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
+@@ -929,10 +965,9 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
        `matrix=${matrix}`,
        `primaries=${primaries}`,
        `transfer=${transfer}`,
@@ -454,7 +408,7 @@ index 69327bd..4659c10 100644
      ];
  
      return [
-@@ -1050,10 +1090,9 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
+@@ -1065,10 +1100,9 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
        `matrix=${matrix}`,
        `primaries=${primaries}`,
        `transfer=${transfer}`,
@@ -467,7 +421,7 @@ index 69327bd..4659c10 100644
      ];
  
      return [
-@@ -1120,13 +1159,23 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
+@@ -1135,13 +1169,23 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
  
    getFilterOptions(videoStream: VideoStreamInfo) {
      if (this.shouldToneMap(videoStream)) {
@@ -493,7 +447,7 @@ index 69327bd..4659c10 100644
            'hwmap=derive_device=rkmpp:mode=write:reverse=1',
            'format=drm_prime',
          ];
-@@ -1136,7 +1185,7 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
+@@ -1151,7 +1195,7 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
          `scale_rkrga=${this.getScaling(videoStream)}:format=p010:afbc=1:async_depth=4`,
          'hwdownload',
          'format=p010',
@@ -503,10 +457,10 @@ index 69327bd..4659c10 100644
        ];
      }
 diff --git a/web/src/routes/admin/system-settings/FFmpegSettings.svelte b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
-index 2bae0a0..50a634e 100644
+index cf1d533..dfd0aca 100644
 --- a/web/src/routes/admin/system-settings/FFmpegSettings.svelte
 +++ b/web/src/routes/admin/system-settings/FFmpegSettings.svelte
-@@ -256,6 +256,10 @@
+@@ -254,6 +254,10 @@
                bind:value={configToEdit.ffmpeg.tonemap}
                name="tonemap"
                options={[

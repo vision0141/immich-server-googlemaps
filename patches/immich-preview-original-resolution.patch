@@ -1,8 +1,8 @@
 diff --git a/server/src/dtos/config.dto.spec.ts b/server/src/dtos/config.dto.spec.ts
-index 9d2d63d..dc1922a 100644
+index 7b25c52..4470428 100644
 --- a/server/src/dtos/config.dto.spec.ts
 +++ b/server/src/dtos/config.dto.spec.ts
-@@ -118,3 +118,20 @@ describe('passkey config', () => {
+@@ -135,3 +135,20 @@ describe('passkey config', () => {
      ).toEqual(['The passkey domain is always allowed and must not be listed as an additional domain']);
    });
  });
@@ -24,10 +24,10 @@ index 9d2d63d..dc1922a 100644
 +  });
 +});
 diff --git a/server/src/dtos/config.dto.ts b/server/src/dtos/config.dto.ts
-index 8854d30..afc30a6 100644
+index afde4c6..a9b2557 100644
 --- a/server/src/dtos/config.dto.ts
 +++ b/server/src/dtos/config.dto.ts
-@@ -372,7 +372,9 @@ const AdminConfigSchemaWithVisibility = z
+@@ -400,7 +400,9 @@ const AdminConfigSchemaWithVisibility = z
      image: z
        .object({
          thumbnail: AdminConfigGeneratedImageSchema,
@@ -39,10 +39,10 @@ index 8854d30..afc30a6 100644
            .object({
              enabled: configBool.describe('Enabled').meta({ visibility: User }),
 diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
-index c15fb26..0915a2a 100644
+index 2472788..4930316 100644
 --- a/server/src/services/media.service.spec.ts
 +++ b/server/src/services/media.service.spec.ts
-@@ -978,6 +978,28 @@ describe(MediaService.name, () => {
+@@ -1017,6 +1017,23 @@ describe(MediaService.name, () => {
        });
      });
  
@@ -55,53 +55,49 @@ index c15fb26..0915a2a 100644
 +
 +      await sut.handleGenerateThumbnails({ id: asset.id });
 +
-+      expect(mocks.media.extract).not.toHaveBeenCalled();
++      expect(mocks.media.getEmbeddedImages).not.toHaveBeenCalled();
 +      expect(mocks.media.decodeImage).toHaveBeenCalledWith(asset.originalPath, {
-+        colorspace: Colorspace.P3,
-+        processInvalidImages: false,
++        profile: Colorspace.P3,
++        strict: true,
 +        size: undefined,
 +      });
-+      expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
-+        { data: rawBuffer, info: rawInfo },
-+        expect.objectContaining({ size: undefined }),
-+        expect.any(String),
-+      );
 +    });
 +
-     it('should not check transparency metadata for raw files without extracted images', async () => {
+     it('should resize original image if embedded image is too small', async () => {
        const asset = AssetFactory.from({ originalFileName: 'file.dng' })
          .exif({ fileSizeInByte: 5000, profileDescription: 'Adobe RGB', bitsPerSample: 14, orientation: undefined })
+diff --git a/web/src/routes/admin/system-settings/ImageSettings.svelte b/web/src/routes/admin/system-settings/ImageSettings.svelte
+index 8767594..ad53441 100644
+--- a/web/src/routes/admin/system-settings/ImageSettings.svelte
++++ b/web/src/routes/admin/system-settings/ImageSettings.svelte
+@@ -133,6 +133,7 @@
+             key="image.preview.size"
+             bind:value={configToEdit.image.preview.size}
+             options={[
++              { value: 0, text: $t('original') },
+               { value: 2160, text: '4K' },
+               { value: 1440, text: '1440p' },
+               { value: 1080, text: '1080p' },
 diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
-index 3d86381..0ad9ff1 100644
+index 5a4bf60..dd8c279 100644
 --- a/server/src/services/media.service.ts
 +++ b/server/src/services/media.service.ts
-@@ -57,6 +57,8 @@ interface UpsertFileOptions {
+@@ -66,6 +66,7 @@ const EMBEDDED_IMAGE_FORMATS: Record<string, RawExtractedFormat> = {
  
- type ThumbnailAsset = NonNullable<Awaited<ReturnType<AssetJobRepository['getForGenerateThumbnailJob']>>>;
- 
+ //Raw sensor data
+ const RAW_PHOTOMETRIC_INTERPRETATIONS: ReadonlySet<number | undefined> = new Set([32_803, 34_892]);
 +const ORIGINAL_IMAGE_PREVIEW_SIZE = 0;
-+
+ 
  @Injectable()
  export class MediaService extends BaseService {
-   videoInterfaces: VideoInterfaces = { dri: [], mali: false };
-@@ -239,6 +241,14 @@ export class MediaService extends BaseService {
-     return extracted;
+@@ -260,9 +261,15 @@ export class MediaService extends BaseService {
+     return best ? { buffer: best.buffer, format: best.format } : null;
    }
  
 +  private getImagePreviewTargetSize(size: number) {
 +    return size === ORIGINAL_IMAGE_PREVIEW_SIZE ? undefined : size;
 +  }
 +
-+  private getImagePreviewTargetResolution(size: number) {
-+    return size === ORIGINAL_IMAGE_PREVIEW_SIZE ? 'original' : size.toString();
-+  }
-+
-   private async decodeImage(thumbSource: string | Buffer, exifInfo: ThumbnailAsset['exifInfo'], targetSize?: number) {
-     const { image } = await this.getConfig({ withCache: true });
-     const colorspace = this.isSRGB(exifInfo) ? Colorspace.Srgb : image.colorspace;
-@@ -254,8 +264,10 @@ export class MediaService extends BaseService {
-   }
- 
    private async extractOriginalImage(asset: ThumbnailAsset, image: SystemConfig['image'], useEdits = false) {
 -    const isExtractEmbedded = image.extractEmbedded && mimeTypes.isRaw(asset.originalFileName);
 -    const extracted = isExtractEmbedded ? await this.extractImage(asset.originalPath, image.preview.size) : null;
@@ -112,51 +108,38 @@ index 3d86381..0ad9ff1 100644
      const isGenerateFullsize =
        ((image.fullsize.enabled || asset.exifInfo.projectionType === 'EQUIRECTANGULAR') &&
          !mimeTypes.isWebSupportedImage(asset.originalPath)) ||
-@@ -269,7 +281,7 @@ export class MediaService extends BaseService {
+@@ -273,7 +280,7 @@ export class MediaService extends BaseService {
+     const bitmap = await this.mediaRepository.decodeImage(extracted ? extracted.buffer : asset.originalPath, {
+       profile: this.isSRGB(asset.exifInfo) ? Colorspace.Srgb : image.colorspace,
+       strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
+-      size: isConvertFullsize ? undefined : image.preview.size,
++      size: isConvertFullsize ? undefined : previewSize,
        // only specify orientation to extracted images which don't have EXIF orientation data
        // or it can double rotate the image
-       extracted ? asset.exifInfo : { ...asset.exifInfo, orientation: null },
--      isConvertFullsize ? undefined : image.preview.size,
-+      isConvertFullsize ? undefined : previewSize,
-     );
- 
-     let isTransparent = false;
-@@ -324,7 +336,13 @@ export class MediaService extends BaseService {
-       format: thumbnailFormat,
-       decodingTier: THUMBNAIL_DECODING_TIER,
-     } as const;
--    const previewOptions = { ...image.preview, ...baseOptions, format: previewFormat, decodingTier: 0 } as const;
-+    const previewOptions = {
-+      ...image.preview,
-+      ...baseOptions,
-+      format: previewFormat,
+       orientation: extracted && asset.exifInfo.orientation ? Number(asset.exifInfo.orientation) : undefined,
+@@ -329,6 +336,7 @@ export class MediaService extends BaseService {
+       ...image.preview,
+       ...baseOptions,
+       format: previewFormat,
 +      size: this.getImagePreviewTargetSize(image.preview.size),
-+      decodingTier: 0,
-+    } as const;
-     const promises = [
-       this.mediaRepository.generateThumbhash(decoded, baseOptions),
-       this.mediaRepository.generateThumbnail(decoded, thumbnailOptions, thumbnailFile.path),
-@@ -520,7 +538,10 @@ export class MediaService extends BaseService {
-       throw new Error(`Missing video metadata for asset ${asset.id}`);
-     }
+       progressive: !!image.preview.progressive,
+       decodingTier: 0,
+     };
+@@ -538,7 +546,7 @@ export class MediaService extends BaseService {
+     using bitmap = await this.mediaRepository.decodeImage(frame, {
+       profile: image.colorspace,
+       strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
+-      size: image.preview.size,
++      size: this.getImagePreviewTargetSize(image.preview.size),
+     });
  
--    const previewConfig = ThumbnailConfig.create({ ...ffmpeg, targetResolution: image.preview.size.toString() });
-+    const previewConfig = ThumbnailConfig.create({
-+      ...ffmpeg,
-+      targetResolution: this.getImagePreviewTargetResolution(image.preview.size),
-+    });
-     const thumbConfig = ThumbnailConfig.create({ ...ffmpeg, targetResolution: image.thumbnail.size.toString() });
-     const previewOptions = previewConfig.getCommand(TranscodeTarget.Video, videoStream, undefined, format ?? undefined);
-     const thumbnailOptions = thumbConfig.getCommand(TranscodeTarget.Video, videoStream, undefined, format ?? undefined);
-diff --git a/web/src/routes/admin/system-settings/ImageSettings.svelte b/web/src/routes/admin/system-settings/ImageSettings.svelte
-index d257a1a..aeffbac 100644
---- a/web/src/routes/admin/system-settings/ImageSettings.svelte
-+++ b/web/src/routes/admin/system-settings/ImageSettings.svelte
-@@ -114,6 +114,7 @@
-             number
-             bind:value={configToEdit.image.preview.size}
-             options={[
-+              { value: 0, text: $t('original') },
-               { value: 2160, text: '4K' },
-               { value: 1440, text: '1440p' },
-               { value: 1080, text: '1080p' },
+     const thumbnailOptions = {
+@@ -547,7 +555,7 @@ export class MediaService extends BaseService {
+       progressive: !!image.thumbnail.progressive,
+       decodingTier: THUMBNAIL_DECODING_TIER,
+     };
+-    const previewOptions = { ...image.preview, edits: [], progressive: !!image.preview.progressive, decodingTier: 0 };
++    const previewOptions = { ...image.preview, size: this.getImagePreviewTargetSize(image.preview.size), edits: [], progressive: !!image.preview.progressive, decodingTier: 0 };
+     const [thumbhash] = await Promise.all([
+       this.mediaRepository.generateThumbhash(bitmap, {}),
+       this.mediaRepository.generateThumbnail(bitmap, thumbnailOptions, thumbnailFile.path),

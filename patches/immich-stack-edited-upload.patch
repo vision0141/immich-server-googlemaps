@@ -598,9 +598,18 @@ index c763b6c..4f0552f 100644
        </div>
      </form>
 diff --git a/web/src/routes/admin/system-settings/page.spec.ts b/web/src/routes/admin/system-settings/page.spec.ts
-index abdc07c..1a21d47 100644
+index abdc07c..cefff34 100644
 --- a/web/src/routes/admin/system-settings/page.spec.ts
 +++ b/web/src/routes/admin/system-settings/page.spec.ts
+@@ -244,7 +244,7 @@ describe('settings set outside the database', () => {
+     await settle();
+ 
+     expect(api.updateAdminConfig).toHaveBeenCalledWith({
+-      body: expect.objectContaining({ trash: { enabled: false, days: 30 } }),
++      body: expect.objectContaining({ trash: { enabled: false, days: 30, editedUploadPrevious: 'stack' } }),
+     });
+   });
+ 
 @@ -270,7 +270,7 @@ describe('settings set outside the database', () => {
    test('reset to default leaves a locked setting unchanged', async ({ data, router, render, settle, api, app }) => {
      const defaults = structuredClone(data.adminConfig);
@@ -610,6 +619,15 @@ index abdc07c..1a21d47 100644
      data.adminConfigFields = [lockedField('trash.days', 'IMMICH_CONFIG_TRASH_DAYS', 10)];
      await router.goto(Route.systemSettings());
      await render(Page, load);
+@@ -281,7 +281,7 @@ describe('settings set outside the database', () => {
+     await settle();
+ 
+     expect(api.updateAdminConfig).toHaveBeenCalledWith({
+-      body: expect.objectContaining({ trash: { enabled: true, days: 10 } }),
++      body: expect.objectContaining({ trash: { enabled: true, days: 10, editedUploadPrevious: 'stack' } }),
+     });
+   });
+ 
 diff --git a/web/test/common/payloads.ts b/web/test/common/payloads.ts
 index 764ca30..82fd5ff 100644
 --- a/web/test/common/payloads.ts

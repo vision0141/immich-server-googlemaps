@@ -39,17 +39,15 @@ index afde4c6..a9b2557 100644
            .object({
              enabled: configBool.describe('Enabled').meta({ visibility: User }),
 diff --git a/server/src/services/media.service.spec.ts b/server/src/services/media.service.spec.ts
-index 2472788..4930316 100644
+index 93b7c00..cf66d6f 100644
 --- a/server/src/services/media.service.spec.ts
 +++ b/server/src/services/media.service.spec.ts
-@@ -1017,6 +1017,23 @@ describe(MediaService.name, () => {
+@@ -973,6 +973,21 @@ describe(MediaService.name, () => {
        });
      });
  
 +    it('should use the original RAW image when preview size is original', async () => {
-+      const asset = AssetFactory.from({ originalFileName: 'file.dng' })
-+        .exif({ fileSizeInByte: 5000, profileDescription: 'Adobe RGB', bitsPerSample: 14, orientation: undefined })
-+        .build();
++      const asset = AssetFactory.from({ originalFileName: 'file.dng' }).exif().build();
 +      mocks.systemMetadata.get.mockResolvedValue({ image: { extractEmbedded: true, preview: { size: 0 } } });
 +      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
 +
@@ -64,25 +62,13 @@ index 2472788..4930316 100644
 +    });
 +
      it('should resize original image if embedded image is too small', async () => {
-       const asset = AssetFactory.from({ originalFileName: 'file.dng' })
-         .exif({ fileSizeInByte: 5000, profileDescription: 'Adobe RGB', bitsPerSample: 14, orientation: undefined })
-diff --git a/web/src/routes/admin/system-settings/ImageSettings.svelte b/web/src/routes/admin/system-settings/ImageSettings.svelte
-index 8767594..ad53441 100644
---- a/web/src/routes/admin/system-settings/ImageSettings.svelte
-+++ b/web/src/routes/admin/system-settings/ImageSettings.svelte
-@@ -133,6 +133,7 @@
-             key="image.preview.size"
-             bind:value={configToEdit.image.preview.size}
-             options={[
-+              { value: 0, text: $t('original') },
-               { value: 2160, text: '4K' },
-               { value: 1440, text: '1440p' },
-               { value: 1080, text: '1080p' },
+       const asset = AssetFactory.from({ originalFileName: 'file.dng' }).exif().build();
+       mocks.media.getEmbeddedImages.mockResolvedValue([{ tag: 'JpgFromRaw', buffer: extractedBuffer }]);
 diff --git a/server/src/services/media.service.ts b/server/src/services/media.service.ts
-index 5a4bf60..dd8c279 100644
+index c077b4c..a0c9bbf 100644
 --- a/server/src/services/media.service.ts
 +++ b/server/src/services/media.service.ts
-@@ -66,6 +66,7 @@ const EMBEDDED_IMAGE_FORMATS: Record<string, RawExtractedFormat> = {
+@@ -65,6 +65,7 @@ const EMBEDDED_IMAGE_FORMATS: Record<string, RawExtractedFormat> = {
  
  //Raw sensor data
  const RAW_PHOTOMETRIC_INTERPRETATIONS: ReadonlySet<number | undefined> = new Set([32_803, 34_892]);
@@ -90,7 +76,7 @@ index 5a4bf60..dd8c279 100644
  
  @Injectable()
  export class MediaService extends BaseService {
-@@ -260,9 +261,15 @@ export class MediaService extends BaseService {
+@@ -259,9 +260,15 @@ export class MediaService extends BaseService {
      return best ? { buffer: best.buffer, format: best.format } : null;
    }
  
@@ -108,16 +94,16 @@ index 5a4bf60..dd8c279 100644
      const isGenerateFullsize =
        ((image.fullsize.enabled || asset.exifInfo.projectionType === 'EQUIRECTANGULAR') &&
          !mimeTypes.isWebSupportedImage(asset.originalPath)) ||
-@@ -273,7 +280,7 @@ export class MediaService extends BaseService {
+@@ -272,7 +279,7 @@ export class MediaService extends BaseService {
      const bitmap = await this.mediaRepository.decodeImage(extracted ? extracted.buffer : asset.originalPath, {
-       profile: this.isSRGB(asset.exifInfo) ? Colorspace.Srgb : image.colorspace,
+       profile: image.colorspace,
        strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
 -      size: isConvertFullsize ? undefined : image.preview.size,
 +      size: isConvertFullsize ? undefined : previewSize,
        // only specify orientation to extracted images which don't have EXIF orientation data
        // or it can double rotate the image
        orientation: extracted && asset.exifInfo.orientation ? Number(asset.exifInfo.orientation) : undefined,
-@@ -329,6 +336,7 @@ export class MediaService extends BaseService {
+@@ -326,6 +333,7 @@ export class MediaService extends BaseService {
        ...image.preview,
        ...baseOptions,
        format: previewFormat,
@@ -125,7 +111,7 @@ index 5a4bf60..dd8c279 100644
        progressive: !!image.preview.progressive,
        decodingTier: 0,
      };
-@@ -538,7 +546,7 @@ export class MediaService extends BaseService {
+@@ -525,7 +533,7 @@ export class MediaService extends BaseService {
      using bitmap = await this.mediaRepository.decodeImage(frame, {
        profile: image.colorspace,
        strict: process.env.IMMICH_PROCESS_INVALID_IMAGES !== 'true',
@@ -134,7 +120,7 @@ index 5a4bf60..dd8c279 100644
      });
  
      const thumbnailOptions = {
-@@ -547,7 +555,7 @@ export class MediaService extends BaseService {
+@@ -534,7 +542,7 @@ export class MediaService extends BaseService {
        progressive: !!image.thumbnail.progressive,
        decodingTier: THUMBNAIL_DECODING_TIER,
      };
@@ -143,3 +129,15 @@ index 5a4bf60..dd8c279 100644
      const [thumbhash] = await Promise.all([
        this.mediaRepository.generateThumbhash(bitmap, {}),
        this.mediaRepository.generateThumbnail(bitmap, thumbnailOptions, thumbnailFile.path),
+diff --git a/web/src/routes/admin/system-settings/ImageSettings.svelte b/web/src/routes/admin/system-settings/ImageSettings.svelte
+index 8767594..ad53441 100644
+--- a/web/src/routes/admin/system-settings/ImageSettings.svelte
++++ b/web/src/routes/admin/system-settings/ImageSettings.svelte
+@@ -133,6 +133,7 @@
+             key="image.preview.size"
+             bind:value={configToEdit.image.preview.size}
+             options={[
++              { value: 0, text: $t('original') },
+               { value: 2160, text: '4K' },
+               { value: 1440, text: '1440p' },
+               { value: 1080, text: '1080p' },

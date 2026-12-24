@@ -1,0 +1,91 @@
+diff --git a/server/src/repositories/media.repository.spec.ts b/server/src/repositories/media.repository.spec.ts
+index 2e7a57b..c2cef2d 100644
+--- a/server/src/repositories/media.repository.spec.ts
++++ b/server/src/repositories/media.repository.spec.ts
+@@ -1,6 +1,6 @@
+ import type { Pixels } from '@immich/native-core';
+ import ffmpeg, { FfprobeData } from 'fluent-ffmpeg';
+-import { mkdtempDisposableSync, statSync } from 'node:fs';
++import { mkdtempDisposableSync, statSync, writeFileSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { AssetEditAction, AssetEditActionItem, MirrorAxis } from 'src/dtos/editing.dto.js';
+@@ -36,6 +36,13 @@ const buildTestQuadImage = () =>
+     y < 500 ? (x < 500 ? [255, 0, 0] : [0, 255, 0]) : x < 500 ? [0, 0, 255] : [255, 255, 0],
+   );
+ 
++const useFakeFfmpeg = (directory: string, script: string) => {
++  const path = join(directory, 'ffmpeg');
++  // fluent-ffmpeg queries the available formats and encoders before running the command
++  writeFileSync(path, `#!/bin/sh\ncase "$*" in *-formats*|*-encoders*) exit 0;; esac\n${script}\n`, { mode: 0o755 });
++  ffmpeg.setFfmpegPath(path);
++};
++
+ describe(MediaRepository.name, () => {
+   let sut: MediaRepository;
+ 
+@@ -49,6 +56,35 @@ describe(MediaRepository.name, () => {
+     return decoded.pixels(sut['transform']({ edits }));
+   };
+ 
++  const getFrame = async (script: string) => {
++    using directory = mkdtempDisposableSync(join(tmpdir(), 'immich-ffmpeg-'));
++    useFakeFfmpeg(directory.path, script);
++    try {
++      return await sut.getVideoFrame('/dev/null', {
++        inputOptions: [],
++        outputOptions: [],
++        twoPass: false,
++        progress: { frameCount: 0, percentInterval: 5 },
++      });
++    } finally {
++      ffmpeg.setFfmpegPath('');
++    }
++  };
++
++  describe('getVideoFrame', () => {
++    it('should wait for ffmpeg to exit after it closes its output', async () => {
++      await expect(getFrame('head -c 3000000 /dev/zero; exec 1>&-; sleep 0.3')).resolves.toHaveLength(3_000_000);
++    });
++
++    it('should read all output if ffmpeg exits immediately', async () => {
++      await expect(getFrame('head -c 3000000 /dev/zero')).resolves.toHaveLength(3_000_000);
++    });
++
++    it('should fail if ffmpeg exits with an error after closing its output', async () => {
++      await expect(getFrame('exec 1>&-; sleep 0.3; exit 3')).rejects.toThrow('ffmpeg exited with code 3');
++    });
++  });
++
+   describe('edit (single actions)', () => {
+     it('should apply crop edit correctly', async () => {
+       const result = await applyEdits(
+diff --git a/server/src/repositories/media.repository.ts b/server/src/repositories/media.repository.ts
+index 7f509b4..fd89b88 100644
+--- a/server/src/repositories/media.repository.ts
++++ b/server/src/repositories/media.repository.ts
+@@ -7,6 +7,7 @@ import { Duration } from 'luxon';
+ import { spawn } from 'node:child_process';
+ import fs from 'node:fs/promises';
+ import { Writable } from 'node:stream';
++import { finished } from 'node:stream/promises';
+ import { Exif } from 'src/database.js';
+ import {
+   AacProfile,
+@@ -365,12 +366,15 @@ export class MediaRepository {
+   async getVideoFrame(input: string, options: TranscodeCommand): Promise<Buffer> {
+     const chunks: Buffer[] = [];
+     const output = new Writable({
++      // fluent-ffmpeg fails the command if ffmpeg takes more than 20ms to exit after the output emits 'close'
++      emitClose: false,
+       write(chunk: Buffer, _encoding, callback) {
+         chunks.push(chunk);
+         callback();
+       },
+     });
+-    await this.transcode(input, output, options);
++    // ffmpeg may exit before its stdout is fully read
++    await Promise.all([this.transcode(input, output, options), finished(output)]);
+     return Buffer.concat(chunks);
+   }
+ 
